@@ -41,90 +41,123 @@ class State:
     """
 
     def __init__(self, s: str | None = None) -> None:
+        self.lock = threading.Lock()
+        self.red: set[int] = set()
+        self.blue: set[int] = set()
+
+        if s is not None:
+            self.load(s)
+
+    def load(self, s: str) -> None:
         """
-        初始化或从字符串导入
-        :param s: 要导入的字符串
+        从字符串加载状态
+        :param s: 字符串
+        :type s: str
         :rtype: None
         """
-        self.lock = threading.Lock()
-        if s is None:
-            self.turn: int = 0
-            self.red: list[int] = []
-            self.blue: list[int] = []
-            self.red_last: list[int] = []
-            self.blue_last: list[int] = []
-            self.r_score: int = 0
-            self.b_score: int = 0
-            self.last_pos: int = -1
-            self.game_over: bool = False
-            self.at_last: bool = False
-        else:
-            p = s.split("|")
-            self.turn = int(p[0])
-            self.red = list(map(int, p[1].split(","))) if p[1] else []
-            self.blue = list(map(int, p[2].split(","))) if p[2] else []
-            self.red_last = list(map(int, p[3].split(","))) if p[3] else []
-            self.blue_last = list(map(int, p[4].split(","))) if p[4] else []
-            self.r_score = int(p[5])
-            self.b_score = int(p[6])
-            self.last_pos = int(p[7])
-            self.game_over = p[8] == "True"
-            self.at_last = p[9] == "True"
-
-    def copy(self, to=None):
-        """
-        复制状态
-        :param to: 复制目标
-        :type to: State | None
-        :return: 复制的状态
-        :rtype: State | None
-        """
-        if to is None:
-            to = State()
-        to.turn = self.turn
-        to.red = self.red.copy()
-        to.blue = self.blue.copy()
-        to.red_last = self.red_last.copy()
-        to.blue_last = self.blue_last.copy()
-        to.r_score = self.r_score
-        to.b_score = self.b_score
-        to.last_pos = self.last_pos
-        to.game_over = self.game_over
-        to.at_last = self.at_last
-        return to
-
-    def __copy__(self):
-        """
-        复制状态
-        :return: 复制的状态
-        :rtype: State
-        """
-        return self.copy()
-
-    def __call__(self, to=None):
-        """
-        复制状态
-        :param to: 复制目标
-        :type to: State | None
-        :return: 复制的状态
-        :rtype: State | None
-        """
-        return self.copy(to)
+        parts = s.split("|")
+        self.red = set(map(int, parts[0].split(","))) if parts[0] else set()
+        self.blue = set(map(int, parts[1].split(","))) if parts[1] else set()
 
     def __str__(self) -> str:
         """
-        将状态转换为字符串
-        :return: 字符串形式的状态
+        状态序列化
+        :return: 序列化的状态
         :rtype: str
         """
-        return (
-            f"{self.turn}|"
-            f"{','.join(map(str, self.red))}|"
-            f"{','.join(map(str, self.blue))}|"
-            f"{','.join(map(str, self.red_last))}|"
-            f"{','.join(map(str, self.blue_last))}|"
-            f"{self.r_score}|{self.b_score}|{self.last_pos}|{self.game_over}|{self.at_last}\n"
-        )
+        return f"{','.join(map(str, self.red))}|{','.join(map(str, self.blue))}"
+
+    def copy(self, to: "State | None" = None) -> "State":
+        """
+        复制状态
+        :param to: 状态复制目标
+        :return: 复制的状态
+        :rtype: State
+        """
+        if to is None:
+            to = State()
+        to.red = self.red.copy()
+        to.blue = self.blue.copy()
+        return to
+
+    @property
+    def turn(self) -> int:
+        """当前回合"""
+        return (len(self.red) + len(self.blue)) % 2
+
+    @property
+    def last_pos(self) -> int:
+        """最后落子位置"""
+        all_pos = list(self.red | self.blue)
+        return all_pos[-1] if all_pos else -1
+
+    @property
+    def at_last(self) -> bool:
+        """是否进入最终大棋盘阶段"""
+        return len(self.red) + len(self.blue) >= 81
+
+    @property
+    def game_over(self) -> bool:
+        """游戏是否结束"""
+        return len(self.red) + len(self.blue) >= 90
+
+    @property
+    def r_score(self) -> int:
+        """红方得分"""
+        return self._calc_score(self.red)
+
+    @property
+    def b_score(self) -> int:
+        """蓝方得分"""
+        return self._calc_score(self.blue)
+
+    @staticmethod
+    def _calc_score(pieces: set[int]) -> int:
+        """计算得分"""
+        score = 0
+
+        for bid in range(10):
+            base = bid * 9
+            for line in getlines(base):
+                a, b, c = line
+                if a in pieces and b in pieces and c in pieces:
+                    score += 1
+        return score
+
+    @property
+    def red_last(self) -> set[int]:
+        """红方优势格"""
+        return self._get_advantage_blocks(True)
+
+    @property
+    def blue_last(self) -> set[int]:
+        """蓝方优势格"""
+        return self._get_advantage_blocks(False)
+
+    def _get_advantage_blocks(self, is_red: bool) -> set[int]:
+        """获取优势格编号"""
+        res = set()
+        my_pieces = self.red if is_red else self.blue
+        enemy_pieces = self.blue if is_red else self.red
+
+        for bid in range(10):
+            if not is_block_full(bid, self):
+                continue
+
+            has_my_line = False
+            has_enemy_line = False
+            base = bid * 9
+
+            for line in getlines(base):
+                a, b, c = line
+                if a in my_pieces and b in my_pieces and c in my_pieces:
+                    has_my_line = True
+                if a in enemy_pieces and b in enemy_pieces and c in enemy_pieces:
+                    has_enemy_line = True
+
+            if has_my_line and not has_enemy_line:
+                res.add(81 + bid)
+        return res
 
 
 # 全局游戏状态
@@ -174,7 +207,7 @@ def get_line_coords(bid: int, line_idx: int) -> tuple[tuple[int, int], tuple[int
         ((x0, y0 + 75), (x1, y0 + 75)),
         ((x0, y0 + 125), (x1, y0 + 125)),
         ((x0 + 25, y0), (x0 + 25, y1)),
-        ((x0 + 75, y0), (x0 + 75, y0)),
+        ((x0 + 75, y0), (x0 + 75, y1)),
         ((x0 + 125, y0), (x0 + 125, y1)),
     ]
     return lines[line_idx]
@@ -190,7 +223,7 @@ def is_block_full(bid: int, game_: State = game) -> bool:
     """
     with game_.lock:
         cnt = 0
-        for p in game_.red + game_.blue:
+        for p in game_.red | game_.blue:
             if p // 9 == bid:
                 cnt += 1
         return cnt >= 9
@@ -255,13 +288,13 @@ def draw_all_pieces(screen: pg.surface.Surface, game_: State = game) -> None:
     :rtype: None
     """
     with game_.lock:
-        for pos in game_.red + game_.red_last:
+        for pos in game_.red | game_.red_last:
             bix, biy, _ = blocks[pos // 9]
             px = bix + (pos % 3) * CELL + 25
             py = biy + (pos // 3 % 3) * CELL + 25
             pg.draw.circle(screen, RED, (px, py), 15, 2)
 
-        for pos in game_.blue + game_.blue_last:
+        for pos in game_.blue | game_.blue_last:
             bix, biy, _ = blocks[pos // 9]
             px = bix + (pos % 3) * CELL + 25
             py = biy + (pos // 3 % 3) * CELL + 25
@@ -271,102 +304,31 @@ def draw_all_pieces(screen: pg.surface.Surface, game_: State = game) -> None:
             for line_idx in range(6):
                 base = bid * 9
                 a, b, c = getlines(base)[line_idx]
-                if a in game_.red + game_.red_last and \
-                    b in game_.red + game_.red_last and\
-                        c in game_.red + game_.red_last:
+                if a in game_.red | game_.red_last and \
+                    b in game_.red | game_.red_last and\
+                        c in game_.red | game_.red_last:
                     line = get_line_coords(bid, line_idx)
                     pg.draw.line(screen, RED, line[0], line[1], 3)
-                if a in game_.blue + game_.blue_last and\
-                        b in game_.blue + game_.blue_last and\
-                        c in game_.blue + game_.blue_last:
+                if a in game_.blue | game_.blue_last and\
+                        b in game_.blue | game_.blue_last and\
+                        c in game_.blue | game_.blue_last:
                     line = get_line_coords(bid, line_idx)
                     pg.draw.line(screen, BLUE, line[0], line[1], 3)
 
 
-def check_score(game_: State = game) -> None:
-    """
-    遍历所有小棋盘，重新统计双方得分
-    :param game_: 游戏状态
-    :rtype: None
-    """
-    with game_.lock:
-        game_.r_score = 0
-        game_.b_score = 0
-        handle_advantage_blocks(game_)
-        for bid in range(10):
-            base = bid * 9
-            for a, b, c in getlines(base):
-                if a in game_.red + game_.red_last and\
-                        b in game_.red + game_.red_last and\
-                        c in game_.red + game_.red_last:
-                    game_.r_score += 1
-                if a in game_.blue + game_.blue_last and\
-                        b in game_.blue + game_.blue_last and\
-                        c in game_.blue + game_.blue_last:
-                    game_.b_score += 1
-
-
-def is_advantage_block(bid: int, game_: State = game) -> tuple[bool, bool]:
-    """
-    判断一个宫格是否是优势宫格
-    :param bid: 小棋盘编号
-    :param game_: 游戏状态
-    :return: (红方优势, 蓝方优势)
-    :rtype: tuple[bool, bool]
-    """
-    with game_.lock:
-        base = bid * 9
-        red_has_line = False
-        blue_has_line = False
-
-        for a, b, c in getlines(base):
-            if a in game_.red and b in game_.red and c in game_.red:
-                red_has_line = True
-            if a in game_.blue and b in game_.blue and c in game_.blue:
-                blue_has_line = True
-
-        red_adv = red_has_line and not blue_has_line
-        blue_adv = blue_has_line and not red_has_line
-        return red_adv, blue_adv
-
-
-def handle_advantage_blocks(game_: State = game) -> None:
-    """
-    处理优势宫格
-    :param game_: 游戏状态
-    :rtype: None
-    """
-    with game_.lock:
-        for bid in range(10):
-            r_adv, b_adv = is_advantage_block(bid, game_)
-            if not is_block_full(bid, game_):
-                continue
-            if r_adv and (81 + bid) not in game_.red_last:
-                if bid == 9:
-                    game_.r_score += 1
-                else:
-                    game_.red_last.append(81 + bid)
-            elif b_adv and (81 + bid) not in game_.blue_last:
-                if bid == 9:
-                    game_.b_score += 1
-                else:
-                    game_.blue_last.append(81 + bid)
-
-
 def draw_special_border(screen: pg.surface.Surface, game_: State = game) -> None:
     """
-    绘制当前允许落子区域的绿色提示框
+    绘制格子提示框
     :param screen: 游戏显示窗口
     :param game_: 游戏状态
     :rtype: None
     """
     with game_.lock:
         for bid in range(10):
-            r_adv, b_adv = is_advantage_block(bid, game_)
             x, y, _ = blocks[bid]
-            if r_adv:
+            if 81 + bid in game_.red_last:
                 pg.draw.rect(screen, RED, (x - 1, y - 1, BLOCK_SIZE + 2, BLOCK_SIZE + 2), 2)
-            elif b_adv:
+            elif 81 + bid in game_.blue_last:
                 pg.draw.rect(screen, BLUE, (x - 1, y - 1, BLOCK_SIZE + 2, BLOCK_SIZE + 2), 2)
         bid = get_allowed_block(game_)
         if bid != -1:
@@ -406,12 +368,9 @@ def handle_click_server(pos: int, game_: State = game) -> None:
             bid = pos // 9
             if not is_block_full(bid, game_):
                 if game_.turn == 0:
-                    game_.red.append(pos)
+                    game_.red.add(pos)
                 else:
-                    game_.blue.append(pos)
-                game_.last_pos = pos
-                game_.turn = 1 - game_.turn
-                process(game_)
+                    game_.blue.add(pos)
 
 
 def display_turn_tip(screen: pg.surface.Surface, font: pg.font.Font, game_: State = game) -> None:
@@ -436,42 +395,6 @@ def display_turn_tip(screen: pg.surface.Surface, font: pg.font.Font, game_: Stat
                 t2 = font.render("执子", True, BLUE)
             screen.blit(t1, (WIDTH - GAP - BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2 - 40))
             screen.blit(t2, (WIDTH - GAP - BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2))
-
-
-def handle_last(game_: State = game) -> None:
-    """
-    判断最后并显示
-    :param game_: 游戏状态
-    :rtype: None
-    """
-    with game_.lock:
-        if len(game_.red) + len(game_.blue) >= 81 and not game_.at_last:
-            game_.at_last = True
-            game_.red += game_.red_last
-            game_.blue += game_.blue_last
-            check_score(game_)
-
-
-def handle_end(game_: State = game) -> None:
-    """
-    判断结束
-    :param game_: 游戏状态
-    :rtype: None
-    """
-    with game_.lock:
-        if len(game_.red) + len(game_.blue) >= 90 and not game_.game_over:
-            game_.game_over = True
-
-
-def process(game_: State = game) -> None:
-    """
-    处理游戏逻辑
-    :param game_: 游戏状态
-    :rtype: None
-    """
-    check_score(game_)
-    handle_last(game_)
-    handle_end(game_)
 
 
 def display_end(screen: pg.surface.Surface, font: pg.font.Font, game_: State = game) -> None:
