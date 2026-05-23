@@ -47,7 +47,7 @@ def receive() -> None:
 
                 elif msg.startswith("STATE|") and not is_server:
                     data = msg.split("|", 1)[1]
-                    State(data).copy(game)
+                    State(data)()
         except Exception as e:
             print_err(e)
 
