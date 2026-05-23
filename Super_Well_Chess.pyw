@@ -1,4 +1,6 @@
 import socket
+from threading import Thread
+
 from superwellchess import *
 
 HOST: str = "127.0.0.1"
@@ -13,9 +15,14 @@ def send_state() -> None:
     发送状态
     :rtype: None
     """
+    global conn
     if is_server and conn is not None:
         try:
-            conn.sendall(f"STATE|{str(game)}".encode())
+            conn.sendall(f"STATE|{str(game)}\n".encode())
+        except ConnectionError as e:
+            print_err(e)
+            conn = None
+            set_turn_must(-2)
         except Exception as e:
             print_err(e)
 
@@ -25,10 +32,11 @@ def receive() -> None:
     接收消息
     :rtype: None
     """
+    global conn
     if conn is None:
         return
     buf = b""
-    while True:
+    while conn is not None:
         try:
             d = conn.recv(4096)
             if not d:
@@ -42,12 +50,16 @@ def receive() -> None:
 
                 if msg.startswith("MOVE") and is_server:
                     pos = int(msg.split("|")[1])
-                    handle_click_server(pos)
+                    handle_click_server(pos, 1)
                     send_state()
 
-                elif msg.startswith("STATE|") and not is_server:
+                elif msg.startswith("STATE") and not is_server:
                     data = msg.split("|", 1)[1]
                     State(data).copy(game)
+        except ConnectionError as e:
+            print_err(e)
+            conn = None
+            set_turn_must(-2)
         except Exception as e:
             print_err(e)
 
@@ -63,7 +75,8 @@ def start_server() -> None:
     s.bind((HOST, PORT))
     s.listen(1)
     conn, _ = s.accept()
-    threading.Thread(target=receive, daemon=True).start()
+    set_turn_must(0)
+    Thread(target=receive, daemon=True).start()
     send_state()
 
 
@@ -74,9 +87,19 @@ def start_client() -> None:
     """
     global conn
     conn = socket.socket()
-    # noinspection PyUnresolvedReferences
-    conn.connect((HOST, PORT))
-    threading.Thread(target=receive, daemon=True).start()
+    success = False
+    while not success:
+        try:
+            # noinspection PyUnresolvedReferences
+            conn.connect((HOST, PORT))
+            success = True
+        except ConnectionError as e:
+            print(e)
+        except Exception as e:
+            print_err(e)
+            return
+    set_turn_must(1)
+    Thread(target=receive, daemon=True).start()
 
 
 def server_click(pos: int) -> None:
@@ -85,7 +108,7 @@ def server_click(pos: int) -> None:
     :param pos: 落子位置
     :rtype: None
     """
-    handle_click_server(pos)
+    handle_click_server(pos, 0)
     send_state()
 
 
@@ -117,20 +140,23 @@ def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "server":
         is_server = True
         set_send_click_to_server(server_click)
-        threading.Thread(target=start_server, daemon=True).start()
+        Thread(target=start_server, daemon=True).start()
     elif len(sys.argv) > 1 and sys.argv[1] == "client":
         set_send_click_to_server(client_click)
-        threading.Thread(target=start_client, daemon=True).start()
+        Thread(target=start_client, daemon=True).start()
     else:
         set_send_click_to_server(handle_click_server)
+        set_turn_must(-1)
 
     while True:
-        render(screen, font)
+        render(screen, font, RED if is_server else BLUE)
         pg.display.update()
         clk.tick(60)
 
         for e in pg.event.get():
             if e.type == pg.QUIT:
+                if conn is not None:
+                    conn.close()
                 pg.quit()
                 return
             if e.type == pg.MOUSEBUTTONDOWN:

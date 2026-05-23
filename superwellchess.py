@@ -1,5 +1,4 @@
 import sys
-import threading
 from typing import Callable, Literal
 
 import pygame as pg
@@ -25,6 +24,8 @@ blocks: list[tuple[int, int, int]] = [
     (WIDTH // 2 - BLOCK_SIZE // 2, GAP, 81)
 ]
 
+TOTAL_CELLS = 90
+
 # 颜色
 WHITE: pg.Color = pg.Color(255, 255, 255)
 GREEN: pg.Color = pg.Color(0, 220, 80)
@@ -33,6 +34,7 @@ RED: pg.Color = pg.Color(255, 0, 0)
 BLACK: pg.Color = pg.Color(0, 0, 0)
 
 send_click_to_server: Callable[[int], None] = lambda _: None
+turn_must: int = -2
 
 
 class State:
@@ -41,9 +43,9 @@ class State:
     """
 
     def __init__(self, s: str | None = None) -> None:
-        self.lock = threading.Lock()
         self.red: set[int] = set()
         self.blue: set[int] = set()
+        self.last_pos: int = -1
 
         if s is not None:
             self.load(s)
@@ -55,9 +57,25 @@ class State:
         :type s: str
         :rtype: None
         """
-        parts = s.split("|")
-        self.red = set(map(int, parts[0].split(","))) if parts[0] else set()
-        self.blue = set(map(int, parts[1].split(","))) if parts[1] else set()
+        if not s or "|" not in s:
+            return
+
+        last_str, board_str = s.split("|", 1)
+        # 加载last_pos
+        self.last_pos = int(last_str) if last_str.strip() else -1
+
+        # 清空原有数据
+        self.red.clear()
+        self.blue.clear()
+
+        # 解析棋盘字符串
+        board_str = board_str.strip()
+        for idx in range(min(len(board_str), TOTAL_CELLS)):
+            c = board_str[idx]
+            if c == 'r':
+                self.red.add(idx)
+            elif c == 'b':
+                self.blue.add(idx)
 
     def __str__(self) -> str:
         """
@@ -65,7 +83,16 @@ class State:
         :return: 序列化的状态
         :rtype: str
         """
-        return f"{','.join(map(str, self.red))}|{','.join(map(str, self.blue))}"
+        board = []
+        for i in range(TOTAL_CELLS):
+            if i in self.red | self.red_last:
+                board.append('r')
+            elif i in self.blue | self.blue_last:
+                board.append('b')
+            else:
+                board.append('0')
+        board_str = ''.join(board)
+        return f"{self.last_pos}|{board_str}"
 
     def copy(self, to: "State | None" = None) -> "State":
         """
@@ -76,20 +103,19 @@ class State:
         """
         if to is None:
             to = State()
-        to.red = self.red.copy()
-        to.blue = self.blue.copy()
+        to.red.clear()
+        for i in self.red:
+            to.red.add(i)
+        to.blue.clear()
+        for i in self.blue:
+            to.blue.add(i)
+        to.last_pos = self.last_pos
         return to
 
     @property
     def turn(self) -> int:
         """当前回合"""
         return (len(self.red) + len(self.blue)) % 2
-
-    @property
-    def last_pos(self) -> int:
-        """最后落子位置"""
-        all_pos = list(self.red | self.blue)
-        return all_pos[-1] if all_pos else -1
 
     @property
     def at_last(self) -> bool:
@@ -99,17 +125,18 @@ class State:
     @property
     def game_over(self) -> bool:
         """游戏是否结束"""
-        return len(self.red) + len(self.blue) >= 90
+        return (len(self.red) + len(self.blue) +
+                len(self.red_last) + len(self.blue_last) >= 90)
 
     @property
     def r_score(self) -> int:
         """红方得分"""
-        return self._calc_score(self.red)
+        return self._calc_score(self.red | self.red_last)
 
     @property
     def b_score(self) -> int:
         """蓝方得分"""
-        return self._calc_score(self.blue)
+        return self._calc_score(self.blue | self.blue_last)
 
     @staticmethod
     def _calc_score(pieces: set[int]) -> int:
@@ -140,7 +167,7 @@ class State:
         my_pieces = self.red if is_red else self.blue
         enemy_pieces = self.blue if is_red else self.red
 
-        for bid in range(10):
+        for bid in range(9):
             if not is_block_full(bid, self):
                 continue
 
@@ -172,6 +199,16 @@ def set_send_click_to_server(func: Callable[[int], None]) -> None:
     """
     global send_click_to_server
     send_click_to_server = func
+
+
+def set_turn_must(value: int) -> None:
+    """
+    设置 turn_must
+    :param value: 设置 turn_must 的值
+    :rtype: None
+    """
+    global turn_must
+    turn_must = value
 
 
 def getlines(base: int) -> list[tuple[int, int, int]]:
@@ -221,12 +258,11 @@ def is_block_full(bid: int, game_: State = game) -> bool:
     :return: 已满返回True，否则False
     :rtype: bool
     """
-    with game_.lock:
-        cnt = 0
-        for p in game_.red | game_.blue:
-            if p // 9 == bid:
-                cnt += 1
-        return cnt >= 9
+    cnt = 0
+    for p in game_.red | game_.blue:
+        if p // 9 == bid:
+            cnt += 1
+    return cnt >= 9
 
 
 def get_allowed_block(game_: State = game) -> int:
@@ -236,15 +272,14 @@ def get_allowed_block(game_: State = game) -> int:
     :return: 允许落子的棋盘编号，-1表示可任意落子
     :rtype: int
     """
-    with game_.lock:
-        if game_.at_last:
-            return 9
-        if game_.last_pos == -1:
-            return -1
-        target = game_.last_pos % 9
-        if is_block_full(target, game_):
-            return -1
-        return target
+    if game_.at_last:
+        return 9
+    if game_.last_pos == -1:
+        return -1
+    target = game_.last_pos % 9
+    if is_block_full(target, game_):
+        return -1
+    return target
 
 
 def is_legal(pos: int, game_: State = game) -> bool:
@@ -255,15 +290,14 @@ def is_legal(pos: int, game_: State = game) -> bool:
     :return: 合法返回True，否则False
     :rtype: bool
     """
-    with game_.lock:
-        b = get_allowed_block(game_)
-        if game_.game_over:
-            return False
-        if pos // 9 == 9 and not game_.at_last:
-            return False
-        if b == -1:
-            return True
-        return pos // 9 == b
+    b = get_allowed_block(game_)
+    if game_.game_over:
+        return False
+    if pos // 9 == 9 and not game_.at_last:
+        return False
+    if b == -1:
+        return True
+    return pos // 9 == b
 
 
 def draw_board(screen: pg.surface.Surface) -> None:
@@ -287,33 +321,32 @@ def draw_all_pieces(screen: pg.surface.Surface, game_: State = game) -> None:
     :param game_: 游戏状态
     :rtype: None
     """
-    with game_.lock:
-        for pos in game_.red | game_.red_last:
-            bix, biy, _ = blocks[pos // 9]
-            px = bix + (pos % 3) * CELL + 25
-            py = biy + (pos // 3 % 3) * CELL + 25
-            pg.draw.circle(screen, RED, (px, py), 15, 2)
+    for pos in game_.red | game_.red_last:
+        bix, biy, _ = blocks[pos // 9]
+        px = bix + (pos % 3) * CELL + 25
+        py = biy + (pos // 3 % 3) * CELL + 25
+        pg.draw.circle(screen, RED, (px, py), 15, 2)
 
-        for pos in game_.blue | game_.blue_last:
-            bix, biy, _ = blocks[pos // 9]
-            px = bix + (pos % 3) * CELL + 25
-            py = biy + (pos // 3 % 3) * CELL + 25
-            pg.draw.circle(screen, BLUE, (px, py), 15, 2)
+    for pos in game_.blue | game_.blue_last:
+        bix, biy, _ = blocks[pos // 9]
+        px = bix + (pos % 3) * CELL + 25
+        py = biy + (pos // 3 % 3) * CELL + 25
+        pg.draw.circle(screen, BLUE, (px, py), 15, 2)
 
-        for bid in range(10):
-            for line_idx in range(6):
-                base = bid * 9
-                a, b, c = getlines(base)[line_idx]
-                if a in game_.red | game_.red_last and \
-                    b in game_.red | game_.red_last and\
-                        c in game_.red | game_.red_last:
-                    line = get_line_coords(bid, line_idx)
-                    pg.draw.line(screen, RED, line[0], line[1], 3)
-                if a in game_.blue | game_.blue_last and\
-                        b in game_.blue | game_.blue_last and\
-                        c in game_.blue | game_.blue_last:
-                    line = get_line_coords(bid, line_idx)
-                    pg.draw.line(screen, BLUE, line[0], line[1], 3)
+    for bid in range(10):
+        for line_idx in range(6):
+            base = bid * 9
+            a, b, c = getlines(base)[line_idx]
+            if a in game_.red | game_.red_last and \
+                    b in game_.red | game_.red_last and \
+                    c in game_.red | game_.red_last:
+                line = get_line_coords(bid, line_idx)
+                pg.draw.line(screen, RED, line[0], line[1], 3)
+            if a in game_.blue | game_.blue_last and \
+                    b in game_.blue | game_.blue_last and \
+                    c in game_.blue | game_.blue_last:
+                line = get_line_coords(bid, line_idx)
+                pg.draw.line(screen, BLUE, line[0], line[1], 3)
 
 
 def draw_special_border(screen: pg.surface.Surface, game_: State = game) -> None:
@@ -323,17 +356,16 @@ def draw_special_border(screen: pg.surface.Surface, game_: State = game) -> None
     :param game_: 游戏状态
     :rtype: None
     """
-    with game_.lock:
-        for bid in range(10):
-            x, y, _ = blocks[bid]
-            if 81 + bid in game_.red_last:
-                pg.draw.rect(screen, RED, (x - 1, y - 1, BLOCK_SIZE + 2, BLOCK_SIZE + 2), 2)
-            elif 81 + bid in game_.blue_last:
-                pg.draw.rect(screen, BLUE, (x - 1, y - 1, BLOCK_SIZE + 2, BLOCK_SIZE + 2), 2)
-        bid = get_allowed_block(game_)
-        if bid != -1:
-            x, y, _ = blocks[bid]
-            pg.draw.rect(screen, GREEN, (x - 2, y - 2, BLOCK_SIZE + 4, BLOCK_SIZE + 4), 3)
+    for bid in range(10):
+        x, y, _ = blocks[bid]
+        if 81 + bid in game_.red_last:
+            pg.draw.rect(screen, RED, (x - 1, y - 1, BLOCK_SIZE + 2, BLOCK_SIZE + 2), 2)
+        elif 81 + bid in game_.blue_last:
+            pg.draw.rect(screen, BLUE, (x - 1, y - 1, BLOCK_SIZE + 2, BLOCK_SIZE + 2), 2)
+    bid = get_allowed_block(game_)
+    if bid != -1:
+        x, y, _ = blocks[bid]
+        pg.draw.rect(screen, GREEN, (x - 2, y - 2, BLOCK_SIZE + 4, BLOCK_SIZE + 4), 3)
 
 
 def handle_click_client(mx: int, my: int, game_: State = game) -> None:
@@ -344,57 +376,75 @@ def handle_click_client(mx: int, my: int, game_: State = game) -> None:
     :param game_: 游戏状态
     :rtype: None
     """
-    with game_.lock:
-        pos = -1
-        for (bx, by, bid) in blocks:
-            if bx <= mx < bx + BLOCK_SIZE and by <= my < by + BLOCK_SIZE:
-                dx = (mx - bx) // CELL
-                dy = (my - by) // CELL
-                pos = bid + dy * 3 + dx
-                break
-        if pos != -1 and pos not in game_.red and pos not in game_.blue and is_legal(pos, game_):
-            send_click_to_server(pos)
+    if turn_must != -1 and turn_must != game_.turn:
+        return
+    pos = -1
+    for (bx, by, bid) in blocks:
+        if bx <= mx < bx + BLOCK_SIZE and by <= my < by + BLOCK_SIZE:
+            dx = (mx - bx) // CELL
+            dy = (my - by) // CELL
+            pos = bid + dy * 3 + dx
+            break
+    if pos != -1 and \
+            pos not in game_.red and pos not in game_.red_last and \
+            pos not in game_.blue and pos not in game_.blue_last and \
+            is_legal(pos, game_):
+        send_click_to_server(pos)
 
 
-def handle_click_server(pos: int, game_: State = game) -> None:
+def handle_click_server(pos: int, _turn_must: int = -1, game_: State = game) -> None:
     """
     处理鼠标点击落子
     :param pos: 落子位置
+    :param _turn_must: 落子方
     :param game_: 游戏状态
     :rtype: None
     """
-    with game_.lock:
-        if pos != -1 and pos not in game_.red and pos not in game_.blue and is_legal(pos, game_):
-            bid = pos // 9
-            if not is_block_full(bid, game_):
-                if game_.turn == 0:
-                    game_.red.add(pos)
-                else:
-                    game_.blue.add(pos)
+    if _turn_must != -1 and _turn_must != game_.turn:
+        return
+    if pos == -1 or\
+            pos in game_.red or pos in game_.red_last or\
+            pos in game_.blue or pos in game_.blue_last or\
+            not is_legal(pos, game_):
+        return
+    bid = pos // 9
+    if not is_block_full(bid, game_):
+        if game_.turn == 0:
+            game_.red.add(pos)
+        else:
+            game_.blue.add(pos)
+        game_.last_pos = pos
 
 
-def display_turn_tip(screen: pg.surface.Surface, font: pg.font.Font, game_: State = game) -> None:
+def display_turn_tip(
+        screen: pg.surface.Surface,
+        font: pg.font.Font,
+        current: pg.Color = WHITE,
+        game_: State = game) -> None:
     """
     显示分数和回合提示
     :param screen: 游戏显示窗口
     :param font: 字体
+    :param current: 当前方颜色
     :param game_: 游戏状态
     :rtype: None
     """
-    with game_.lock:
-        screen.blit(font.render(f'红: {game_.r_score}', True, RED),
-                    (GAP + BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2 - 40))
-        screen.blit(font.render(f'蓝: {game_.b_score}', True, BLUE),
-                    (GAP + BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2))
-        if not game_.game_over:
-            if game_.turn == 0:
-                t1 = font.render("红方", True, RED)
-                t2 = font.render("执子", True, RED)
-            else:
-                t1 = font.render("蓝方", True, BLUE)
-                t2 = font.render("执子", True, BLUE)
-            screen.blit(t1, (WIDTH - GAP - BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2 - 40))
-            screen.blit(t2, (WIDTH - GAP - BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2))
+    screen.blit(font.render(f'红: {game_.r_score}', True, RED),
+                (GAP + BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2 - 40))
+    screen.blit(font.render(f'蓝: {game_.b_score}', True, BLUE),
+                (GAP + BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2))
+    if not game_.game_over:
+        if turn_must == -2:
+            t1 = font.render("不可", True, current)
+            t2 = font.render("落子", True, current)
+        elif game_.turn == 0:
+            t1 = font.render("红方", True, RED)
+            t2 = font.render("执子", True, RED)
+        else:
+            t1 = font.render("蓝方", True, BLUE)
+            t2 = font.render("执子", True, BLUE)
+        screen.blit(t1, (WIDTH - GAP - BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2 - 40))
+        screen.blit(t2, (WIDTH - GAP - BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2))
 
 
 def display_end(screen: pg.surface.Surface, font: pg.font.Font, game_: State = game) -> None:
@@ -405,21 +455,25 @@ def display_end(screen: pg.surface.Surface, font: pg.font.Font, game_: State = g
     :param game_: 游戏状态
     :rtype: None
     """
-    with game_.lock:
-        if game_.game_over:
-            txt = font.render('平局', True, WHITE)
-            if game_.r_score > game_.b_score:
-                txt = font.render('红胜', True, RED)
-            elif game_.b_score > game_.r_score:
-                txt = font.render('蓝胜', True, BLUE)
-            screen.blit(txt, (WIDTH - GAP - BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2 - 20))
+    if game_.game_over:
+        txt = font.render('平局', True, WHITE)
+        if game_.r_score > game_.b_score:
+            txt = font.render('红胜', True, RED)
+        elif game_.b_score > game_.r_score:
+            txt = font.render('蓝胜', True, BLUE)
+        screen.blit(txt, (WIDTH - GAP - BLOCK_SIZE / 2 - 40, GAP + BLOCK_SIZE / 2 - 20))
 
 
-def render(screen: pg.surface.Surface, font: pg.font.Font, game_: State = game) -> None:
+def render(
+        screen: pg.surface.Surface,
+        font: pg.font.Font,
+        current: pg.Color = WHITE,
+        game_: State = game):
     """
     渲染
     :param screen: 游戏显示窗口
     :param font: 字体
+    :param current: 当前方颜色
     :param game_: 游戏状态
     :rtype: None
     """
@@ -427,7 +481,7 @@ def render(screen: pg.surface.Surface, font: pg.font.Font, game_: State = game) 
     draw_board(screen)
     draw_all_pieces(screen, game_)
     draw_special_border(screen, game_)
-    display_turn_tip(screen, font, game_)
+    display_turn_tip(screen, font, current, game_)
     display_end(screen, font, game_)
 
 
