@@ -1,3 +1,4 @@
+# module superwellchess
 import sys
 from typing import Callable, Literal
 
@@ -131,17 +132,17 @@ class State:
     @property
     def r_score(self) -> int:
         """红方得分"""
-        return self._calc_score(self.red | self.red_last)
+        return self._calc_score(True)
 
     @property
     def b_score(self) -> int:
         """蓝方得分"""
-        return self._calc_score(self.blue | self.blue_last)
+        return self._calc_score(False)
 
-    @staticmethod
-    def _calc_score(pieces: set[int]) -> int:
+    def _calc_score(self, is_red: bool) -> int:
         """计算得分"""
         score = 0
+        pieces = self.red | self.red_last if is_red else self.blue | self.blue_last
 
         for bid in range(10):
             base = bid * 9
@@ -149,6 +150,10 @@ class State:
                 a, b, c = line
                 if a in pieces and b in pieces and c in pieces:
                     score += 1
+        if 91 in self.red_last and is_red:
+            score += 1
+        if 91 in self.blue_last and not is_red:
+            score += 1
         return score
 
     @property
@@ -167,7 +172,7 @@ class State:
         my_pieces = self.red if is_red else self.blue
         enemy_pieces = self.blue if is_red else self.red
 
-        for bid in range(9):
+        for bid in range(10):
             if not is_block_full(bid, self):
                 continue
 
@@ -414,6 +419,14 @@ def handle_click_server(pos: int, _turn_must: int = -1, game_: State = game) -> 
         else:
             game_.blue.add(pos)
         game_.last_pos = pos
+
+
+def process(game_: State = game) -> None:
+    if game_.at_last:
+        for i in game_.red_last:
+            game_.red.add(i)
+        for i in game_.blue_last:
+            game_.blue.add(i)
 
 
 def display_turn_tip(
