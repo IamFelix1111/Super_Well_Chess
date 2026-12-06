@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-side="top">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>超级井字棋</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="toolbar">
+    <button id="btn-new" type="button" class="button" title="重新开始（N）">重新开始</button>
+    <button id="btn-rotate" type="button" class="button" title="切换终极宫格与信息的位置（R）">旋转</button>
+    <button id="btn-theme" type="button" class="button button-end" title="切换深色 / 浅色主题（T）">主题：深色</button>
+  </header>
+
+  <main id="board-area">
+    <div class="stage" id="stage">
+      <section class="info info-score" aria-label="得分">
+        <div class="score red"><span class="score-label">红:</span><span class="score-value" id="score-red">0</span></div>
+        <div class="score blue"><span class="score-label">蓝:</span><span class="score-value" id="score-blue">0</span></div>
+      </section>
+      <div class="block-slot" id="ultimate" aria-label="终极宫格"></div>
+      <section class="info info-turn">
+        <span id="turn">红方
+执子</span>
+      </section>
+      <div class="block-slot board" id="board" aria-label="棋盘"></div>
+    </div>
+  </main>
+
+  <script src="game.js"></script>
+  <script src="layout.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
