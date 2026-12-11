@@ -78,6 +78,8 @@
   }
 
   function paint() {
+    // 像素密度可能变了而画布的 CSS 尺寸没变（窗口挪到缩放比例不同的屏幕上），每次绘制前都核对像素数
+    for (const surface of surfaces) fit(surface);
     const scene = Render.scene(view, marks());
     // 颜色随主题定义在样式表里
     const style = getComputedStyle(root);
@@ -258,8 +260,20 @@
     // 尺寸没变的 resize 事件（例如重复触发）不打断预览
     if (unit !== layoutMark.unit || settings.side !== layoutMark.side) setHover(-1);
     layoutMark = { side: settings.side, unit };
-    for (const surface of surfaces) fit(surface);
     paint();
+  }
+
+  /**
+   * 像素密度变了而窗口的 CSS 尺寸没变时不会有 resize 事件，单独盯着它。
+   * 查询条件写的是当前的密度，所以每次变化后要重新盯一次。
+   */
+  function watchDensity() {
+    const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    if (typeof query.addEventListener !== 'function') return;
+    query.addEventListener('change', () => {
+      layout();
+      watchDensity();
+    }, { once: true });
   }
 
   function applySettings() {
@@ -393,8 +407,12 @@
   if (typeof ResizeObserver === 'function') {
     new ResizeObserver(layout).observe(area);
   }
+  watchDensity();
 
   async function init() {
+    // 先按默认设置排一次版：读取设置要等主进程回复，这期间窗口不够大的话，
+    // 样式表里的默认大小会溢出，滚动条出现又消失，ResizeObserver 会报“通知未送达”
+    layout();
     if (api) {
       try {
         settings = await api.getSettings();

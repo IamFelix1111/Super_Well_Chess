@@ -37,7 +37,6 @@
     const rings = [];
     const lines = [];
     const borders = new Array(Game.BLOCKS).fill(null);
-    const marked = new Set();
 
     for (const { move, alpha } of marks) {
       rings.push({
@@ -49,11 +48,9 @@
       if (move.ultimateBlock >= 0) {
         rings.push({ block: Game.ULTIMATE_BLOCK, index: move.ultimateBlock, side: move.side, alpha });
         borders[move.ultimateBlock] = { side: move.side, alpha };
-        marked.add(move.ultimateBlock);
       }
       if (move.ultimateOwner !== Game.EMPTY) {
         borders[Game.ULTIMATE_BLOCK] = { side: move.ultimateOwner, alpha };
-        marked.add(Game.ULTIMATE_BLOCK);
       }
       for (const line of move.lines) {
         lines.push({ block: line.block, index: line.index, side: move.side, alpha });
@@ -81,16 +78,12 @@
       }
     }
 
+    // 绿框始终围着允许落子的宫格，预览或闪烁的优势边框不挤掉它
     const frames = [];
     let boardFrame = false;
     if (!info.gameOver && info.placed > 0) {
-      if (info.allowed === Game.ANY_BLOCK) {
-        boardFrame = true;
-      } else if (info.allowed >= 0) {
-        // 预览优势边框时绿框让位；闪烁的优势边框亮起时也让位，灭的那一拍绿框回来
-        const border = borders[info.allowed];
-        if (!marked.has(info.allowed) || border.alpha === 0) frames.push(info.allowed);
-      }
+      if (info.allowed === Game.ANY_BLOCK) boardFrame = true;
+      else if (info.allowed >= 0) frames.push(info.allowed);
     }
     return { rings, lines, borders, frames, boardFrame };
   }
@@ -118,7 +111,7 @@
 
   /**
    * 一个方框：边线宽 lineWidth，中心线在方框（x, y, width, height）的边线之外 outset 处，
-   * 四条边都往外扩。边线的内外缘都对齐像素边界。
+   * 四条边都往外扩。边线的内外缘都对齐像素边界。返回边线内缘围成的矩形。
    */
   function box(ctx, x, y, width, height, outset, lineWidth, dpr) {
     ctx.lineWidth = thickness(lineWidth, dpr);
@@ -128,6 +121,14 @@
     const right = snap(x + width + outset + half, dpr) - half;
     const bottom = snap(y + height + outset + half, dpr) - half;
     ctx.strokeRect(left, top, right - left, bottom - top);
+    return { left: left + half, top: top + half, right: right - half, bottom: bottom - half };
+  }
+
+  /** 沿着 inside 的四条边向内侧画一圈边线，外缘贴着 inside（它的四边已对齐像素边界） */
+  function band(ctx, inside, lineWidth, dpr) {
+    ctx.lineWidth = thickness(lineWidth, dpr);
+    const half = ctx.lineWidth / 2;
+    ctx.strokeRect(inside.left + half, inside.top + half, inside.right - inside.left - 2 * half, inside.bottom - inside.top - 2 * half);
   }
 
   /**
@@ -189,17 +190,21 @@
         else rule(ctx, x + at, y, x + at, y + BLOCK * scale, 3 * scale, dpr);
       }
 
-      // 优势边框压在宫格边线上，内外各超出 1；绿框 3 宽，外沿超出宫格 2，盖在优势边框之上
+      // 绿框 3 宽，外沿超出宫格 2。优势边框 2 宽：没有绿框时压在宫格边线上，内外各超出 1；
+      // 有绿框时紧贴在绿框的内侧，这样绿框与优势边框（含预览、闪烁的）都看得见，谁也不挤掉谁
+      const framed = scene.frames.includes(block);
+      let inside = { left: x, top: y, right: x + BLOCK * scale, bottom: y + BLOCK * scale };
+      if (framed) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = colors.green;
+        inside = box(ctx, x, y, BLOCK * scale, BLOCK * scale, 0.5 * scale, 3 * scale, dpr);
+      }
       const border = scene.borders[block];
       if (border && border.alpha > 0) {
         ctx.globalAlpha = border.alpha;
         ctx.strokeStyle = colors[border.side];
-        box(ctx, x, y, BLOCK * scale, BLOCK * scale, 0, 2 * scale, dpr);
-      }
-      if (scene.frames.includes(block)) {
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = colors.green;
-        box(ctx, x, y, BLOCK * scale, BLOCK * scale, 0.5 * scale, 3 * scale, dpr);
+        if (framed) band(ctx, inside, 2 * scale, dpr);
+        else box(ctx, x, y, BLOCK * scale, BLOCK * scale, 0, 2 * scale, dpr);
       }
     });
 

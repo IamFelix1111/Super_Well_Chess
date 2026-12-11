@@ -149,11 +149,11 @@ test('悬停的连锁反应：整条链的棋子、连线、终极子、优势�
     ['7.3 2', '9.2 2', '3.0 1']);
   assert.deepEqual(scene.borders[7], { side: BLUE, alpha: PREVIEW });
   assert.deepEqual(scene.borders[3], { side: RED, alpha: PREVIEW });
-  // 允许落子的第 0 宫预览出优势边框时…这里第 0 宫没有成为优势宫格，绿框照画
+  // 绿框围着允许落子的第 0 宫
   assert.deepEqual(scene.frames, [0]);
 });
 
-test('预览优势边框的宫格让出绿框；闪烁的边框亮起时让位，灭的那一拍绿框回来', () => {
+test('预览或闪烁优势边框时，允许落子的宫格上照样画绿框，不被挤掉', () => {
   // 第 1、2 宫已是红方优势宫，第 0 宫只差一格；下在那里会连成线并使第 0 宫成为优势宫格
   const state = boardWith([RED_WINNING_DROP, RED_ONLY_LINES, RED_ONLY_LINES], 9);
   const info = Game.analyze(state);
@@ -161,23 +161,23 @@ test('预览优势边框的宫格让出绿框；闪烁的边框亮起时让位�
   const [move] = Game.chain(state, 2);
 
   const preview = Render.scene(info, [{ move, alpha: PREVIEW }]);
-  assert.deepEqual(preview.frames, []);
+  assert.deepEqual(preview.frames, [0]);
   assert.deepEqual(preview.borders[0], { side: RED, alpha: PREVIEW });
 
   const lit = Render.scene(info, [{ move, alpha: 1 }]);
-  assert.deepEqual(lit.frames, []);
+  assert.deepEqual(lit.frames, [0]);
   assert.deepEqual(lit.borders[0], { side: RED, alpha: 1 });
   assert.deepEqual(lit.rings.filter((ring) => ring.alpha !== 1), []);
 
   const dark = Render.scene(info, [{ move, alpha: 0 }]);
-  // 没有亮着的预览时，绿框盖在（此时看不见的）优势边框上
+  // 灭的那一拍绿框还在，只是盖着看不见的优势边框
   assert.deepEqual(dark.frames, [0]);
   // 这一手的棋子、终极子和 3 条线都还在图形列表里，只是透明度为 0（画的时候跳过）
   assert.equal(dark.rings.filter((ring) => ring.alpha === 0).length, 2);
   assert.equal(dark.lines.filter((line) => line.alpha === 0).length, 3);
 });
 
-test('终极宫格的优势边框也在预览之列，并让终极宫格的绿框让位', () => {
+test('终极宫格的优势边框也在预览之列，终极宫格上的绿框照样画', () => {
   const state = boardWith([
     NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES,
     NO_LINES, [RED, RED, EMPTY, RED, BLUE, RED, BLUE, RED, EMPTY],
@@ -187,7 +187,7 @@ test('终极宫格的优势边框也在预览之列，并让终极宫格的绿�
   assert.equal(move.ultimateOwner, RED);
   const scene = Render.scene(info, [{ move, alpha: PREVIEW }]);
   assert.deepEqual(scene.borders[ULTIMATE_BLOCK], { side: RED, alpha: PREVIEW });
-  assert.deepEqual(scene.frames, []);
+  assert.deepEqual(scene.frames, [ULTIMATE_BLOCK]);
   assert.deepEqual(scene.lines, [{ block: ULTIMATE_BLOCK, index: 0, side: RED, alpha: PREVIEW }]);
 });
 
@@ -220,8 +220,8 @@ test('随机对局中，悬停时预览的内容与连锁下完后的实际内�
       const added = (list) => list.filter((name) => !before.includes(name));
       // 预览出来的都是对局里即将真实出现的，真实新增的也都预览到了
       assert.deepEqual(added(names(preview)), added(after), `seed ${seed}: 预览与实际不符`);
-      // 预览不会在别处添出绿框
-      assert.deepEqual(preview.frames.filter((block) => info.allowed !== block), []);
+      // 绿框只围着允许落子的宫格（哪里都能下时围住整个棋盘，开局第一手之前不画），预览不改变它
+      assert.deepEqual(preview.frames, info.allowed === ANY_BLOCK ? [] : [info.allowed]);
       assert.equal(preview.boardFrame, info.allowed === ANY_BLOCK && info.placed > 0);
 
       info = Game.analyze(state);
@@ -282,7 +282,7 @@ test('draw：棋子是环，连线贯通一行或一列，颜色与透明度按�
   assert.equal(ultimate.rules().length, 8);
 });
 
-test('draw：优势边框压在宫格边线上，绿框更宽并超出宫格，预览与闪烁按透明度画', () => {
+test('draw：优势边框压在宫格边线上；有绿框时贴在绿框内侧，两者都画，预览与闪烁也一样', () => {
   // 第 0 宫只差一格；下在那里会连成两线，并使第 0 宫成为红方优势宫格
   const state = boardWith([RED_WINNING_DROP], 9);
   const info = Game.analyze(state);
@@ -290,16 +290,20 @@ test('draw：优势边框压在宫格边线上，绿框更宽并超出宫格，�
   const [move] = Game.chain(state, 2);
   assert.equal(move.ultimateBlock, 0);
   const boxes = (painter) => painter.of('strokeRect').map((call) => [call.args, call.style, call.alpha, call.width]);
+  // 绿框：3 宽，中心线在宫格边线外 0.5，外沿超出宫格 2。它的内缘围成 (5, 5) 到 (153, 153) 的矩形
+  const frame = [[3.5, 3.5, 151, 151], '#green', 1, 3];
+  // 优势边框 2 宽，外缘贴着绿框的内缘：中心线在 (6, 6) 到 (152, 152) 的矩形上
+  const insetBorder = [[6, 6, 146, 146], '#red', 1, 2];
 
   const lit = fakeContext(1072, 308);
   Render.draw(lit.ctx, Render.scene(info, [{ move, alpha: 1 }]), BOARD_VIEW, COLORS);
-  // 边线中心在宫格边线上，2 宽：内外各超出 1。预览优势边框亮着，绿框让位
-  assert.deepEqual(boxes(lit), [[[4, 4, 150, 150], '#red', 1, 2]]);
+  assert.deepEqual(boxes(lit), [frame, insetBorder]);
   assert.equal(lit.rings().length, 9);
 
   const preview = fakeContext(1072, 308);
   Render.draw(preview.ctx, Render.scene(info, [{ move, alpha: PREVIEW }]), BOARD_VIEW, COLORS);
-  assert.deepEqual(boxes(preview), [[[4, 4, 150, 150], '#red', PREVIEW, 2]]);
+  // 半透明的优势边框预览不挤掉绿框，自己也没有被盖住
+  assert.deepEqual(boxes(preview), [frame, [[6, 6, 146, 146], '#red', PREVIEW, 2]]);
   // 悬停的第 2 格：半透明的环画在该格中心
   assert.deepEqual(preview.rings().filter((call) => call.alpha === PREVIEW).map((call) => call.path), [
     [['arc', 129, 29, 15]],
@@ -307,9 +311,21 @@ test('draw：优势边框压在宫格边线上，绿框更宽并超出宫格，�
 
   const dark = fakeContext(1072, 308);
   Render.draw(dark.ctx, Render.scene(info, [{ move, alpha: 0 }]), BOARD_VIEW, COLORS);
-  // 灭的那一拍不画这一手带来的内容，绿框回来：3 宽，中心线在宫格边线外 0.5，外沿超出宫格 2
+  // 灭的那一拍不画这一手带来的内容，只剩绿框
   assert.equal(dark.rings().length, 8);
-  assert.deepEqual(boxes(dark), [[[3.5, 3.5, 151, 151], '#green', 1, 3]]);
+  assert.deepEqual(boxes(dark), [frame]);
+});
+
+test('draw：没有绿框的宫格上，优势边框压在宫格边线上，内外各超出 1', () => {
+  // 第 0 宫是红方优势宫格；上一步指向第 4 宫，绿框在第 4 宫
+  const info = Game.analyze(boardWith([RED_ONLY_LINES, null, null, null, null], 40));
+  assert.equal(info.allowed, 4);
+  const painter = fakeContext(1072, 308);
+  Render.draw(painter.ctx, Render.scene(info, []), BOARD_VIEW, COLORS);
+  const boxes = painter.of('strokeRect').map((call) => [call.args, call.style, call.alpha, call.width]);
+  assert.deepEqual(boxes.filter(([, style]) => style === '#red'), [[[4, 4, 150, 150], '#red', 1, 2]]);
+  // 第 4 宫左上角在 (194, 194)
+  assert.deepEqual(boxes.filter(([, style]) => style === '#green'), [[[193.5, 193.5, 151, 151], '#green', 1, 3]]);
 });
 
 test('draw：可任意落子时绿框围住整个棋盘', () => {
