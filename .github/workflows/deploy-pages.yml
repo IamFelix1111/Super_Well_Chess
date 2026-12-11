@@ -21,7 +21,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deploy_1.outputs.page_url || steps.deploy_2.outputs.page_url || steps.deploy_3.outputs.page_url || steps.deploy_4.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -30,11 +30,51 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v6
 
+      # 与 actions/upload-pages-artifact 做的事相同：把 src/ 打成一个 tar 包上传，构件名 github-pages。
+      # 直接用 upload-artifact 是为了打开 overwrite：重新运行同一次运行时替换上一次的构件，
+      # 而不是留下两个同名构件（deploy-pages 遇到两个同名构件会直接报错）
+      - name: Archive site
+        run: >
+          tar --dereference --hard-dereference --directory src
+          -cvf "$RUNNER_TEMP/artifact.tar"
+          --exclude=.git --exclude=.github --exclude='.[^/]*' .
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
-          path: 'src'
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          overwrite: true
+
+      # 刚上传的构件要过几秒才查得到，而 deploy-pages 查不到就立即失败、既不等待也不重试
+      # （actions/deploy-pages#451，上游尚未修复）。所以先等一会儿，失败后再逐步加长等待重试
+      - name: Wait for the uploaded artifact to be listed
+        run: sleep 10
 
       - name: Deploy to GitHub Pages
-        id: deployment
+        id: deploy_1
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Wait 10 seconds before retrying
+        if: steps.deploy_1.outcome == 'failure'
+        run: sleep 10
+      - name: Deploy to GitHub Pages (retry 1)
+        id: deploy_2
+        if: steps.deploy_1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Wait 20 seconds before retrying
+        if: steps.deploy_2.outcome == 'failure'
+        run: sleep 20
+      - name: Deploy to GitHub Pages (retry 2)
+        id: deploy_3
+        if: steps.deploy_2.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Wait 40 seconds before the last retry
+        if: steps.deploy_3.outcome == 'failure'
+        run: sleep 40
+      - name: Deploy to GitHub Pages (last retry)
+        id: deploy_4
+        if: steps.deploy_3.outcome == 'failure'
         uses: actions/deploy-pages@v5
