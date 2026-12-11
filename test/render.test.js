@@ -1,0 +1,346 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Game = require('../src/game.js');
+const Render = require('../src/render.js');
+
+const { RED, BLUE, EMPTY, ANY_BLOCK, ULTIMATE_BLOCK, REGULAR_CELLS, CELLS } = Game;
+const PREVIEW = Render.PREVIEW_OPACITY;
+const COLORS = { grid: '#grid', green: '#green', [RED]: '#red', [BLUE]: '#blue' };
+
+// 测试内独立定义的宫格形状
+const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8]];
+const NO_LINES = [RED, BLUE, RED, BLUE, RED, BLUE, RED, BLUE, BLUE];
+const RED_ONLY_LINES = [RED, RED, RED, BLUE, BLUE, RED, BLUE, RED, BLUE];
+const BLUE_ONLY_LINES = [BLUE, BLUE, BLUE, RED, RED, BLUE, RED, BLUE, RED];
+// 红方落子前：落子后同时连成一行一列，并使宫格成为优势宫格
+const RED_WINNING_DROP = [RED, RED, EMPTY, RED, BLUE, RED, BLUE, BLUE, RED];
+
+function boardWith(blocks, lastPos) {
+  const state = Game.createGame();
+  blocks.forEach((cells, block) => {
+    if (!cells) return;
+    cells.forEach((side, i) => {
+      state.board[block * 9 + i] = side;
+    });
+  });
+  state.lastPos = lastPos;
+  return state;
+}
+
+/** 给一幅“要画的图形”里的每个图形起名，方便比较 */
+function names(scene) {
+  const rings = scene.rings.map((ring) => `ring ${ring.block}.${ring.index} ${ring.side}`);
+  const lines = scene.lines.map((line) => `line ${line.block}.${line.index} ${line.side}`);
+  const borders = scene.borders.flatMap((border, block) => (border ? [`border ${block} ${border.side}`] : []));
+  return [...rings, ...lines, ...borders].sort();
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 记下每次调用的假画笔 */
+function fakeContext(width, height) {
+  const calls = [];
+  let path = [];
+  const state = { strokeStyle: '', lineWidth: 1, globalAlpha: 1, lineCap: 'butt' };
+  const record = (name, extra = {}) => calls.push({ name, style: state.strokeStyle, alpha: state.globalAlpha, width: state.lineWidth, ...extra });
+  const ctx = {
+    canvas: { width, height },
+    get strokeStyle() { return state.strokeStyle; },
+    set strokeStyle(value) { state.strokeStyle = value; },
+    get lineWidth() { return state.lineWidth; },
+    set lineWidth(value) { state.lineWidth = value; },
+    get globalAlpha() { return state.globalAlpha; },
+    set globalAlpha(value) { state.globalAlpha = value; },
+    get lineCap() { return state.lineCap; },
+    set lineCap(value) { state.lineCap = value; },
+    setTransform(...args) { calls.push({ name: 'setTransform', args }); },
+    clearRect(...args) { calls.push({ name: 'clearRect', args }); },
+    beginPath() { path = []; },
+    moveTo(x, y) { path.push(['moveTo', x, y]); },
+    lineTo(x, y) { path.push(['lineTo', x, y]); },
+    arc(x, y, r) { path.push(['arc', x, y, r]); },
+    stroke() { record('stroke', { path }); },
+    strokeRect(...args) { record('strokeRect', { args }); },
+  };
+  const of = (name) => calls.filter((call) => call.name === name);
+  const rings = () => of('stroke').filter((call) => call.path[0][0] === 'arc');
+  const rules = () => of('stroke').filter((call) => call.path[0][0] === 'moveTo');
+  return { ctx, calls, of, rings, rules };
+}
+
+const BOARD_VIEW = { unit: 50, gap: 40, margin: 4, dpr: 1, blocks: [0, 1, 2, 3, 4, 5, 6, 7, 8] };
+const ULTIMATE_VIEW = { unit: 50, gap: 40, margin: 4, dpr: 1, blocks: [ULTIMATE_BLOCK] };
+
+test('开局第一手不画绿框；之后绿框围着允许落子的宫格', () => {
+  assert.deepEqual(Render.scene(Game.analyze(Game.createGame()), []).frames, []);
+  assert.equal(Render.scene(Game.analyze(Game.createGame()), []).boardFrame, false);
+
+  const state = Game.createGame();
+  Game.place(state, 13);
+  const scene = Render.scene(Game.analyze(state), []);
+  assert.deepEqual(scene.frames, [4]);
+  assert.equal(scene.boardFrame, false);
+  assert.deepEqual(names(scene), ['ring 1.4 1']);
+
+  // 上一步指向的宫格（第 0 宫）已满，可以任意落子：绿框画在整个棋盘的外围
+  const anywhere = Game.analyze(boardWith([NO_LINES], 0));
+  assert.equal(anywhere.allowed, ANY_BLOCK);
+  assert.equal(Render.scene(anywhere, []).boardFrame, true);
+  assert.deepEqual(Render.scene(anywhere, []).frames, []);
+});
+
+test('对局结束后不画绿框，已有的棋子、连线、优势边框照画', () => {
+  const state = boardWith(new Array(10).fill(NO_LINES), 80);
+  const info = Game.analyze(state);
+  assert.equal(info.gameOver, true);
+  const scene = Render.scene(info, []);
+  assert.deepEqual(scene.frames, []);
+  assert.equal(scene.boardFrame, false);
+  assert.equal(scene.rings.length, CELLS);
+  assert.ok(scene.rings.every((ring) => ring.alpha === 1));
+  assert.ok(scene.lines.every((line) => line.alpha === 1));
+});
+
+test('实际的连线与优势边框按归属着色', () => {
+  const info = Game.analyze(boardWith([
+    RED_ONLY_LINES, BLUE_ONLY_LINES, null, null, null, null, null, null, null,
+    NO_LINES.slice(0, 5).map((side, i) => (i === 0 ? RED : side)).concat(Array(4).fill(EMPTY)),
+  ], 80));
+  const scene = Render.scene(info, []);
+  assert.deepEqual(scene.lines, [
+    { block: 0, index: 0, side: RED, alpha: 1 },
+    { block: 1, index: 0, side: BLUE, alpha: 1 },
+  ]);
+  assert.deepEqual(scene.borders.slice(0, 2), [{ side: RED, alpha: 1 }, { side: BLUE, alpha: 1 }]);
+  // 优势宫格生成的终极子也要画
+  assert.ok(names(scene).includes('ring 9.0 1'));
+  assert.ok(names(scene).includes('ring 9.1 2'));
+});
+
+test('悬停的连锁反应：整条链的棋子、连线、终极子、优势边框半透明显示', () => {
+  // 第 0 宫剩两格；下在第 7 格后，蓝方被迫下在第 7 宫，红方再被迫下在第 3 宫
+  const state = boardWith([
+    [RED, BLUE, RED, BLUE, RED, BLUE, BLUE, EMPTY, EMPTY],
+    null,
+    null,
+    [RED, EMPTY, RED, BLUE, RED, BLUE, RED, BLUE, BLUE],
+    NO_LINES,
+    null,
+    BLUE_ONLY_LINES,
+    [BLUE, RED, RED, EMPTY, BLUE, RED, BLUE, RED, BLUE],
+    BLUE_ONLY_LINES,
+  ], 0);
+  const info = Game.analyze(state);
+  const moves = Game.chain(state, 7);
+  const scene = Render.scene(info, moves.map((move) => ({ move, alpha: PREVIEW })));
+
+  const previewed = scene.rings.filter((ring) => ring.alpha === PREVIEW);
+  assert.deepEqual(previewed.map((ring) => `${ring.block}.${ring.index} ${ring.side}`), ['0.7 1', '7.3 2', '9.7 2', '3.1 1', '9.3 1']);
+  assert.deepEqual(scene.lines.filter((line) => line.alpha === PREVIEW).map((line) => `${line.block}.${line.index} ${line.side}`),
+    ['7.3 2', '9.2 2', '3.0 1']);
+  assert.deepEqual(scene.borders[7], { side: BLUE, alpha: PREVIEW });
+  assert.deepEqual(scene.borders[3], { side: RED, alpha: PREVIEW });
+  // 允许落子的第 0 宫预览出优势边框时…这里第 0 宫没有成为优势宫格，绿框照画
+  assert.deepEqual(scene.frames, [0]);
+});
+
+test('预览优势边框的宫格让出绿框；闪烁的边框亮起时让位，灭的那一拍绿框回来', () => {
+  // 第 1、2 宫已是红方优势宫，第 0 宫只差一格；下在那里会连成线并使第 0 宫成为优势宫格
+  const state = boardWith([RED_WINNING_DROP, RED_ONLY_LINES, RED_ONLY_LINES], 9);
+  const info = Game.analyze(state);
+  assert.deepEqual(info.legal, [2]);
+  const [move] = Game.chain(state, 2);
+
+  const preview = Render.scene(info, [{ move, alpha: PREVIEW }]);
+  assert.deepEqual(preview.frames, []);
+  assert.deepEqual(preview.borders[0], { side: RED, alpha: PREVIEW });
+
+  const lit = Render.scene(info, [{ move, alpha: 1 }]);
+  assert.deepEqual(lit.frames, []);
+  assert.deepEqual(lit.borders[0], { side: RED, alpha: 1 });
+  assert.deepEqual(lit.rings.filter((ring) => ring.alpha !== 1), []);
+
+  const dark = Render.scene(info, [{ move, alpha: 0 }]);
+  // 没有亮着的预览时，绿框盖在（此时看不见的）优势边框上
+  assert.deepEqual(dark.frames, [0]);
+  // 这一手的棋子、终极子和 3 条线都还在图形列表里，只是透明度为 0（画的时候跳过）
+  assert.equal(dark.rings.filter((ring) => ring.alpha === 0).length, 2);
+  assert.equal(dark.lines.filter((line) => line.alpha === 0).length, 3);
+});
+
+test('终极宫格的优势边框也在预览之列，并让终极宫格的绿框让位', () => {
+  const state = boardWith([
+    NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES,
+    NO_LINES, [RED, RED, EMPTY, RED, BLUE, RED, BLUE, RED, EMPTY],
+  ], 80);
+  const info = Game.analyze(state);
+  const [move] = Game.chain(state, 83);
+  assert.equal(move.ultimateOwner, RED);
+  const scene = Render.scene(info, [{ move, alpha: PREVIEW }]);
+  assert.deepEqual(scene.borders[ULTIMATE_BLOCK], { side: RED, alpha: PREVIEW });
+  assert.deepEqual(scene.frames, []);
+  assert.deepEqual(scene.lines, [{ block: ULTIMATE_BLOCK, index: 0, side: RED, alpha: PREVIEW }]);
+});
+
+test('实际的优势边框上照样画绿框，两者互不影响', () => {
+  // 第 4 宫是红方优势宫格，但还剩一格空着，可以下在那里
+  const info = Game.analyze(boardWith([
+    null, null, null, null, [RED, RED, RED, RED, BLUE, RED, BLUE, RED, EMPTY],
+  ], 40));
+  assert.equal(info.allowed, 4);
+  assert.equal(info.advantages[4], RED);
+  const scene = Render.scene(info, []);
+  assert.deepEqual(scene.frames, [4]);
+  assert.deepEqual(scene.borders[4], { side: RED, alpha: 1 });
+});
+
+test('随机对局中，悬停时预览的内容与连锁下完后的实际内容一致', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const random = mulberry32(seed);
+    const state = Game.createGame();
+    let info = Game.analyze(state);
+
+    while (!info.gameOver) {
+      const pos = info.legal[Math.floor(random() * info.legal.length)];
+      const moves = Game.chain(state, pos);
+      const before = names(Render.scene(info, []));
+      const preview = Render.scene(info, moves.map((move) => ({ move, alpha: PREVIEW })));
+      for (const move of moves) Game.place(state, move.pos);
+      const after = names(Render.scene(Game.analyze(state), []));
+
+      const added = (list) => list.filter((name) => !before.includes(name));
+      // 预览出来的都是对局里即将真实出现的，真实新增的也都预览到了
+      assert.deepEqual(added(names(preview)), added(after), `seed ${seed}: 预览与实际不符`);
+      // 预览不会在别处添出绿框
+      assert.deepEqual(preview.frames.filter((block) => info.allowed !== block), []);
+      assert.equal(preview.boardFrame, info.allowed === ANY_BLOCK && info.placed > 0);
+
+      info = Game.analyze(state);
+    }
+  }
+});
+
+test('draw：网格每个宫格 8 条线，按 3×3 排在棋盘画布上，四边对齐像素', () => {
+  const { ctx, calls, of, rings, rules } = fakeContext(1072, 308);
+  Render.draw(ctx, Render.scene(Game.analyze(Game.createGame()), []), BOARD_VIEW, COLORS);
+
+  assert.deepEqual(of('setTransform')[0].args, [1, 0, 0, 1, 0, 0]);
+  assert.deepEqual(of('clearRect')[0].args, [0, 0, 1072, 308]);
+  assert.equal(rings().length, 0);
+  assert.equal(rules().length, 9 * 8);
+  assert.ok(rules().every((call) => call.style === '#grid' && call.alpha === 1));
+
+  // 第 0 宫的左上角在 (4, 4)：外圈网格线贴在宫格边线内侧，占 1 像素
+  const first = rules().slice(0, 8).map((call) => call.path);
+  assert.deepEqual(first[0], [['moveTo', 4.5, 4], ['lineTo', 4.5, 154]]);
+  assert.deepEqual(first[1], [['moveTo', 4, 4.5], ['lineTo', 154, 4.5]]);
+  assert.deepEqual(first[6], [['moveTo', 153.5, 4], ['lineTo', 153.5, 154]]);
+  // 第 4 宫在正中：横竖各隔一个宫格的宽度与一道间距
+  const middle = rules()[8 * 4].path;
+  assert.deepEqual(middle, [['moveTo', 194.5, 194], ['lineTo', 194.5, 344]]);
+});
+
+test('draw：棋子是环，连线贯通一行或一列，颜色与透明度按图形给定', () => {
+  const info = Game.analyze(boardWith([
+    RED_ONLY_LINES, null, null, null, null, null, null, null, null, NO_LINES.slice(0, 5),
+  ], 80));
+  const scene = Render.scene(info, []);
+
+  const board = fakeContext(1072, 308);
+  Render.draw(board.ctx, scene, BOARD_VIEW, COLORS);
+  const rings = board.rings();
+  assert.equal(rings.length, 9);
+  // 第 0 宫左上角那一格的棋子
+  const corner = rings.find((call) => call.path[0][1] === 29 && call.path[0][2] === 29);
+  assert.deepEqual(corner.path, [['arc', 29, 29, 15]]);
+  assert.equal(corner.style, '#red');
+  assert.equal(corner.alpha, 1);
+  assert.equal(corner.width, 2);
+  // 第 0 宫只有顶行连成横线。线宽 3 像素时中心落在 29 会让两条边都压着半个像素，
+  // 于是整条线让到 29.5，两条边对齐像素
+  const lines = board.rules().filter((call) => call.style === '#red');
+  assert.deepEqual(lines.map((call) => call.path), [
+    [['moveTo', 4, 29.5], ['lineTo', 154, 29.5]],
+  ]);
+  assert.equal(lines[0].width, 3);
+
+  // 终极宫格的棋子画在另一块画布上：一个由优势宫格生成，四个是直接下上去的
+  const ultimate = fakeContext(308, 308);
+  Render.draw(ultimate.ctx, scene, ULTIMATE_VIEW, COLORS);
+  assert.deepEqual(ultimate.rings().map((call) => call.path[0].slice(1)), [
+    [29, 29, 15], [79, 29, 15], [129, 29, 15], [29, 79, 15], [79, 79, 15],
+  ]);
+  assert.equal(ultimate.rules().length, 8);
+});
+
+test('draw：优势边框压在宫格边线上，绿框更宽并超出宫格，预览与闪烁按透明度画', () => {
+  // 第 0 宫只差一格；下在那里会连成两线，并使第 0 宫成为红方优势宫格
+  const state = boardWith([RED_WINNING_DROP], 9);
+  const info = Game.analyze(state);
+  assert.deepEqual(info.legal, [2]);
+  const [move] = Game.chain(state, 2);
+  assert.equal(move.ultimateBlock, 0);
+  const boxes = (painter) => painter.of('strokeRect').map((call) => [call.args, call.style, call.alpha, call.width]);
+
+  const lit = fakeContext(1072, 308);
+  Render.draw(lit.ctx, Render.scene(info, [{ move, alpha: 1 }]), BOARD_VIEW, COLORS);
+  // 边线中心在宫格边线上，2 宽：内外各超出 1。预览优势边框亮着，绿框让位
+  assert.deepEqual(boxes(lit), [[[4, 4, 150, 150], '#red', 1, 2]]);
+  assert.equal(lit.rings().length, 9);
+
+  const preview = fakeContext(1072, 308);
+  Render.draw(preview.ctx, Render.scene(info, [{ move, alpha: PREVIEW }]), BOARD_VIEW, COLORS);
+  assert.deepEqual(boxes(preview), [[[4, 4, 150, 150], '#red', PREVIEW, 2]]);
+  // 悬停的第 2 格：半透明的环画在该格中心
+  assert.deepEqual(preview.rings().filter((call) => call.alpha === PREVIEW).map((call) => call.path), [
+    [['arc', 129, 29, 15]],
+  ]);
+
+  const dark = fakeContext(1072, 308);
+  Render.draw(dark.ctx, Render.scene(info, [{ move, alpha: 0 }]), BOARD_VIEW, COLORS);
+  // 灭的那一拍不画这一手带来的内容，绿框回来：3 宽，中心线在宫格边线外 0.5，外沿超出宫格 2
+  assert.equal(dark.rings().length, 8);
+  assert.deepEqual(boxes(dark), [[[3.5, 3.5, 151, 151], '#green', 1, 3]]);
+});
+
+test('draw：可任意落子时绿框围住整个棋盘', () => {
+  const painter = fakeContext(1072, 308);
+  Render.draw(painter.ctx, { rings: [], lines: [], borders: [], frames: [], boardFrame: true }, BOARD_VIEW, COLORS);
+  // 中心线在棋盘边线外 0.5：左 4 - 0.5 - 1.5 = 2 处是外沿，右边扩到 534.5 + 1.5 = 536
+  assert.deepEqual(painter.of('strokeRect').map((call) => [call.args, call.style]), [
+    [[3.5, 3.5, 531, 531], '#green'],
+  ]);
+  // 终极宫格的画布上没有整盘绿框
+  const ultimate = fakeContext(308, 308);
+  Render.draw(ultimate.ctx, { rings: [], lines: [], borders: [], frames: [], boardFrame: true }, ULTIMATE_VIEW, COLORS);
+  assert.equal(ultimate.of('strokeRect').length, 0);
+});
+
+test('draw：按屏幕像素密度放大画布，细线的边落在整数设备像素上', () => {
+  const { ctx, of, rules, rings } = fakeContext(1072 * 2, 308 * 2);
+  const view = { ...BOARD_VIEW, unit: 61, gap: 49, margin: Render.MARGIN * 61 / 50, dpr: 2 };
+  const info = Game.analyze(boardWith([null, null, null, null, [EMPTY, EMPTY, EMPTY, EMPTY, RED, EMPTY, EMPTY, EMPTY, EMPTY]]));
+  Render.draw(ctx, Render.scene(info, []), view, COLORS);
+
+  assert.deepEqual(of('setTransform')[0].args, [2, 0, 0, 2, 0, 0]);
+  assert.deepEqual(of('clearRect')[0].args, [0, 0, 1072, 308]);
+  // 每条网格线的两条边都是整数设备像素：线宽换算成 2 个设备像素，也就是 1 个 CSS 像素
+  for (const call of rules()) {
+    const [[, x, y]] = call.path;
+    const across = call.path[1][1] === x ? x : y;
+    assert.equal(Number.isInteger(across * 2 - call.width), true);
+    assert.equal(call.width, 1);
+  }
+  // 棋子环的半径随格子大小缩放：61 / 50 × 15
+  assert.equal(rings().length, 1);
+  assert.ok(Math.abs(rings()[0].path[0][3] - 18.3) < 1e-9);
+});

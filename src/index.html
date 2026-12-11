@@ -2,8 +2,15 @@
 <html lang="zh-CN" data-theme="dark" data-side="top">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="超级井字棋：3×3 九宫格嵌套加终极宫格的双人同屏井字棋变体，有深浅主题，可调整终极宫格的位置。">
+  <meta name="theme-color" content="#000000">
   <title>超级井字棋</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -19,17 +26,18 @@
         <div class="score red"><span class="score-label">红:</span><span class="score-value" id="score-red">0</span></div>
         <div class="score blue"><span class="score-label">蓝:</span><span class="score-value" id="score-blue">0</span></div>
       </section>
-      <div class="block-slot" id="ultimate" aria-label="终极宫格"></div>
+      <div class="block-slot" id="ultimate"><canvas role="img" aria-label="终极宫格"></canvas></div>
       <section class="info info-turn">
         <span id="turn">红方
 执子</span>
       </section>
-      <div class="block-slot board" id="board" aria-label="棋盘"></div>
+      <div class="block-slot" id="board"><canvas role="img" aria-label="棋盘"></canvas></div>
     </div>
   </main>
 
   <script src="game.js"></script>
   <script src="layout.js"></script>
+  <script src="render.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

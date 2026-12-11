@@ -2,8 +2,10 @@
   --font-ui: "DengXian", "等线", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
   --toolbar-height: 40px;
+  /* --u 是一格的边长（像素），--gap 是宫格间距，--margin 是画布在宫格区域外的留白；都由脚本设置 */
   --u: 50;
   --gap: 40px;
+  --margin: 4px;
 }
 
 html[data-theme="dark"] {
@@ -172,16 +174,30 @@ html[data-side="left"] .stage {
   grid-area: ultimate;
 }
 
+#board {
+  grid-area: board;
+}
+
 .info-turn {
   grid-area: turn;
 }
 
-#board {
-  grid-area: board;
-  display: grid;
-  gap: var(--gap);
-  grid-template-columns: repeat(3, calc(var(--u) * 3px));
-  grid-template-rows: repeat(3, calc(var(--u) * 3px));
+/* ---------- 棋盘：两块画布（棋盘、终极宫格），由脚本绘制 ---------- */
+
+.block-slot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 画布比宫格区域四周各宽出 --margin，放得下超出宫格的边框 */
+.block-slot canvas {
+  position: absolute;
+  left: calc(var(--margin) * -1);
+  top: calc(var(--margin) * -1);
+  width: calc(100% + var(--margin) * 2);
+  height: calc(100% + var(--margin) * 2);
+  touch-action: manipulation;
 }
 
 .info {
@@ -237,102 +253,4 @@ html[data-side="left"] .stage {
 
 #turn[data-result="blue"] {
   color: var(--blue);
-}
-
-/* ---------- 棋盘（每个宫格一个 SVG，viewBox 150×150，随 --u 等比缩放） ---------- */
-
-.block {
-  display: block;
-  width: calc(var(--u) * 3px);
-  height: calc(var(--u) * 3px);
-  overflow: visible;
-}
-
-.grid-lines {
-  fill: none;
-  stroke: var(--grid);
-  stroke-width: 1;
-}
-
-.hit {
-  fill: transparent;
-  pointer-events: all;
-}
-
-.piece {
-  fill: none;
-  stroke: none;
-  stroke-width: 2;
-}
-
-.cell.red .piece {
-  stroke: var(--red);
-}
-
-.cell.blue .piece {
-  stroke: var(--blue);
-}
-
-.cell.legal {
-  cursor: pointer;
-}
-
-.ghost {
-  fill: none;
-  stroke: none;
-  stroke-width: 2;
-  opacity: 0;
-  pointer-events: none;
-}
-
-@media (hover: hover) {
-  .stage[data-turn="red"] .cell.legal:hover .ghost {
-    stroke: var(--red);
-    opacity: 0.45;
-  }
-
-  .stage[data-turn="blue"] .cell.legal:hover .ghost {
-    stroke: var(--blue);
-    opacity: 0.45;
-  }
-}
-
-.win {
-  fill: none;
-  stroke: none;
-  stroke-width: 3;
-}
-
-.win.red {
-  stroke: var(--red);
-}
-
-.win.blue {
-  stroke: var(--blue);
-}
-
-/* 优势宫格：2 宽，外沿超出宫格 1（与原版一致） */
-.border-advantage {
-  fill: none;
-  stroke: none;
-  stroke-width: 2;
-}
-
-.block.advantage-red .border-advantage {
-  stroke: var(--red);
-}
-
-.block.advantage-blue .border-advantage {
-  stroke: var(--blue);
-}
-
-/* 允许落子的宫格：3 宽，外沿超出宫格 2，覆盖在优势边框之上 */
-.border-allowed {
-  fill: none;
-  stroke: none;
-  stroke-width: 3;
-}
-
-.block.allowed .border-allowed {
-  stroke: var(--green);
 }

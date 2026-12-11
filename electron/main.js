@@ -25,6 +25,8 @@ function createMainWindow() {
     show: false,
     autoHideMenuBar: true,
     title: WINDOW_TITLE,
+    // 开发模式下启动时，窗口用的是 Electron 自带的图标，换成游戏自己的
+    icon: path.join(__dirname, '..', 'src', 'icon-512.png'),
     backgroundColor: settings.theme === 'light' ? '#ffffff' : '#000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

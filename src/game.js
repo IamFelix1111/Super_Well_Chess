@@ -26,6 +26,9 @@
   const REGULAR_CELLS = REGULAR_BLOCKS * CELLS_PER_BLOCK;
   const CELLS = BLOCKS * CELLS_PER_BLOCK;
 
+  // 终极宫格的分数乘以 2：每条连线 2 分，终极宫格成为优势宫格时再奖励 2 分
+  const ULTIMATE_POINTS = 2;
+
   // 每个宫格只算 3 条横线、3 条竖线，不含对角线
   const LINES = [
     [0, 1, 2], [3, 4, 5], [6, 7, 8],
@@ -62,24 +65,35 @@
   }
 
   /**
-   * 优势宫格归属：宫格已满，且只有一方在其中成线。
-   * 终极宫格同样适用：填满后判定，但不生成新子，只计入得分。
+   * 宫格内是否每条线上都有 side 的子。
+   * 一旦如此，对方即使把剩余空格全部填上也不可能再在该宫格成线。
+   */
+  function sideTouchesEveryLine(board, block, side) {
+    const base = block * CELLS_PER_BLOCK;
+    return LINES.every((line) => line.some((i) => board[base + i] === side));
+  }
+
+  /**
+   * 优势宫格归属：一方已成线，且对方已不可能在该宫格成线。
+   * “不可能”有两种情况：宫格已下满，或每条线上都已有己方的子。
+   * 因此不必等宫格下满，优势一旦确定就生效。
+   * 终极宫格同样适用：不生成新子，只计入得分。
    */
   function advantageOwner(board, block) {
-    if (!isBlockFull(board, block)) return EMPTY;
     const redLines = countLines(board, block, RED);
     const blueLines = countLines(board, block, BLUE);
-    if (redLines > 0 && blueLines === 0) return RED;
-    if (blueLines > 0 && redLines === 0) return BLUE;
+    if (redLines > 0 && blueLines === 0 && sideTouchesEveryLine(board, block, RED)) return RED;
+    if (blueLines > 0 && redLines === 0 && sideTouchesEveryLine(board, block, BLUE)) return BLUE;
     return EMPTY;
   }
 
+  /** 连线得分：常规宫格每条 1 分，终极宫格每条 ULTIMATE_POINTS 分 */
   function score(board, side) {
     let total = 0;
-    for (let block = 0; block < BLOCKS; block++) {
+    for (let block = 0; block < REGULAR_BLOCKS; block++) {
       total += countLines(board, block, side);
     }
-    return total;
+    return total + countLines(board, ULTIMATE_BLOCK, side) * ULTIMATE_POINTS;
   }
 
   /**
@@ -148,8 +162,9 @@
       }
     }
 
-    const redScore = score(effective, RED) + (advantages[ULTIMATE_BLOCK] === RED ? 1 : 0);
-    const blueScore = score(effective, BLUE) + (advantages[ULTIMATE_BLOCK] === BLUE ? 1 : 0);
+    const ultimateOwner = advantages[ULTIMATE_BLOCK];
+    const redScore = score(effective, RED) + (ultimateOwner === RED ? ULTIMATE_POINTS : 0);
+    const blueScore = score(effective, BLUE) + (ultimateOwner === BLUE ? ULTIMATE_POINTS : 0);
     const winner = !gameOver ? null
       : redScore > blueScore ? RED
         : blueScore > redScore ? BLUE
@@ -179,6 +194,75 @@
     return legalMoves(state).includes(pos);
   }
 
+  /** 执子方在 pos 落一子之后的局面，不改变 state */
+  function applied(state, pos, side) {
+    const next = { board: state.board.slice(), lastPos: pos };
+    next.board[pos] = side;
+    return next;
+  }
+
+  /**
+   * 一手落子带来的内容（比较落子前后的局面）：
+   *   lines          新成的线（含新生成的终极子在终极宫格连成的线）
+   *   ultimateBlock  因此成为优势宫格并生成终极子的常规宫格；没有则为 -1
+   *   ultimateOwner  终极宫格因此确定的优势方；没有则为 EMPTY
+   */
+  function effectBetween(before, after) {
+    const lines = [];
+    for (let block = 0; block < BLOCKS; block++) {
+      const base = block * CELLS_PER_BLOCK;
+      for (let index = 0; index < LINES.length; index++) {
+        if (lineOwner(before.effective, base, index) === EMPTY && lineOwner(after.effective, base, index) !== EMPTY) {
+          lines.push({ block, index });
+        }
+      }
+    }
+
+    let ultimateBlock = -1;
+    for (let block = 0; block < REGULAR_BLOCKS; block++) {
+      if (before.advantages[block] === EMPTY && after.advantages[block] !== EMPTY) ultimateBlock = block;
+    }
+
+    const ultimateOwner = before.advantages[ULTIMATE_BLOCK] === EMPTY
+      ? after.advantages[ULTIMATE_BLOCK]
+      : EMPTY;
+
+    return { lines, ultimateBlock, ultimateOwner };
+  }
+
+  /**
+   * 狭义连锁反应：下在 pos 之后一连串的强制落子（每一手都只剩一个合法位置），
+   * 到不再强制或对局结束时为止。不改变局面，返回这一串落子，第一项是 pos 本身：
+   *   [{ pos, side, lines, ultimateBlock, ultimateOwner }, ...]
+   * 每一项的 lines 等是前面几手都已下完时，这一手新增的内容。
+   * pos 不合法时返回空数组；之后没有强制落子时只有第一项。
+   */
+  function chain(state, pos) {
+    let before = analyze(state);
+    if (!before.legal.includes(pos)) return [];
+
+    const moves = [];
+    let current = state;
+    let at = pos;
+    for (;;) {
+      const next = applied(current, at, before.turn);
+      const after = analyze(next);
+      const effect = effectBetween(before, after);
+      moves.push({
+        pos: at,
+        side: before.turn,
+        lines: effect.lines,
+        ultimateBlock: effect.ultimateBlock,
+        ultimateOwner: effect.ultimateOwner,
+      });
+      current = next;
+      before = after;
+      if (after.gameOver || after.legal.length !== 1) break;
+      at = after.legal[0];
+    }
+    return moves;
+  }
+
   /** 在 pos 落一子；不合法则返回 false 且局面不变 */
   function place(state, pos) {
     const info = analyze(state);
@@ -200,15 +284,18 @@
     CELLS_PER_BLOCK,
     REGULAR_CELLS,
     CELLS,
+    ULTIMATE_POINTS,
     LINES,
     createGame,
     lineOwner,
     countLines,
     isBlockFull,
+    sideTouchesEveryLine,
     advantageOwner,
     analyze,
     legalMoves,
     isLegalMove,
+    chain,
     place,
   };
 });
