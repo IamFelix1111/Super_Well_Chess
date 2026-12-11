@@ -1,0 +1,155 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Game = require('../src/game.js');
+const Chain = require('../src/chain.js');
+
+const { RED, BLUE, EMPTY } = Game;
+const ULTIMATE = Game.ULTIMATE_BLOCK;
+
+// 测试内独立定义的宫格形状（不依赖引擎内部常量）
+const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8]];
+const RED_ONLY_LINES = [RED, RED, RED, BLUE, BLUE, RED, BLUE, RED, BLUE];
+const BLUE_ONLY_LINES = [BLUE, BLUE, BLUE, RED, RED, BLUE, RED, BLUE, RED];
+const NO_LINES = [RED, BLUE, RED, BLUE, RED, BLUE, RED, BLUE, BLUE];
+// 红方落子前：落子后同时连成一行一列，并使宫格成为优势宫格
+const RED_WINNING_DROP = [RED, RED, EMPTY, RED, BLUE, RED, BLUE, BLUE, RED];
+
+function boardWith(blocks, lastPos) {
+  const state = Game.createGame();
+  blocks.forEach((cells, block) => {
+    if (!cells) return;
+    cells.forEach((side, i) => {
+      state.board[block * 9 + i] = side;
+    });
+  });
+  state.lastPos = lastPos;
+  return state;
+}
+
+/** 不借助引擎，比较落子前后的局面，列出一手落子带来的内容 */
+function ownEffect(before, after) {
+  const complete = (cells, index) => {
+    const line = LINES[index];
+    return line.every((i) => cells[i] !== EMPTY && cells[i] === cells[line[0]]);
+  };
+  const lines = [];
+  for (let block = 0; block < 10; block++) {
+    const earlier = before.effective.slice(block * 9, block * 9 + 9);
+    const later = after.effective.slice(block * 9, block * 9 + 9);
+    LINES.forEach((line, index) => {
+      if (!complete(earlier, index) && complete(later, index)) lines.push({ block, index });
+    });
+  }
+  const ultimateBlock = before.advantages.slice(0, 9)
+    .findIndex((owner, block) => owner === EMPTY && after.advantages[block] !== EMPTY);
+  const ultimateOwner = before.advantages[9] === EMPTY ? after.advantages[9] : EMPTY;
+  return { lines, ultimateBlock, ultimateOwner };
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('狭义连锁反应：悬停的一手加上之后一连串的强制落子，各手带来的内容依次列出', () => {
+  // 第 0 宫剩两格。下在第 7 格会把下一手指向只剩一格的第 7 宫，
+  // 蓝方在那里落子后又指向只剩一格的第 3 宫，红方落子后指向空着的第 1 宫，连锁结束
+  const state = boardWith([
+    [RED, BLUE, RED, BLUE, RED, BLUE, BLUE, EMPTY, EMPTY],
+    null,
+    null,
+    [RED, EMPTY, RED, BLUE, RED, BLUE, RED, BLUE, BLUE],
+    NO_LINES,
+    null,
+    BLUE_ONLY_LINES,
+    [BLUE, RED, RED, EMPTY, BLUE, RED, BLUE, RED, BLUE],
+    BLUE_ONLY_LINES,
+  ], 0);
+  assert.deepEqual(Game.legalMoves(state), [7, 8]);
+
+  // 蓝方的强制落子在第 7 宫连成一列，第 7 宫成为优势宫格，
+  // 新终极子与第 6、8 宫的终极子连成终极宫格的底行
+  assert.deepEqual(Chain.chain(state, 7), [
+    { pos: 7, side: RED, lines: [], ultimateBlock: -1, ultimateOwner: EMPTY },
+    { pos: 66, side: BLUE, lines: [{ block: 7, index: 3 }, { block: ULTIMATE, index: 2 }], ultimateBlock: 7, ultimateOwner: EMPTY },
+    { pos: 28, side: RED, lines: [{ block: 3, index: 0 }], ultimateBlock: 3, ultimateOwner: EMPTY },
+  ]);
+  // 计算连锁不改变局面
+  assert.equal(state.board[7], EMPTY);
+  assert.equal(state.lastPos, 0);
+
+  // 下在第 8 格：第 8 宫已满，之后可以任意落子，没有强制落子
+  assert.deepEqual(Chain.chain(state, 8), [
+    { pos: 8, side: RED, lines: [], ultimateBlock: -1, ultimateOwner: EMPTY },
+  ]);
+});
+
+test('狭义连锁反应：链上有终极宫格的优势边框，最后一手下完对局结束', () => {
+  // 终局阶段：红方在终极宫格连成一行并使它成为优势宫格，只剩最后一格留给蓝方
+  const state = boardWith([
+    NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES, NO_LINES,
+    NO_LINES, [RED, RED, EMPTY, RED, BLUE, RED, BLUE, RED, EMPTY],
+  ], 80);
+  assert.deepEqual(Chain.chain(state, 83), [
+    { pos: 83, side: RED, lines: [{ block: ULTIMATE, index: 0 }], ultimateBlock: -1, ultimateOwner: RED },
+    { pos: 89, side: BLUE, lines: [], ultimateBlock: -1, ultimateOwner: EMPTY },
+  ]);
+});
+
+test('狭义连锁反应：一手带来的连线、终极子与随之连成的终极宫格连线', () => {
+  // 第 1、2 宫已是红方优势宫，终极宫格的上排只差最左一格；之后指向已满的第 2 宫，不再强制
+  const state = boardWith([RED_WINNING_DROP, RED_ONLY_LINES, RED_ONLY_LINES], 9);
+  assert.deepEqual(Chain.chain(state, 2), [{
+    pos: 2,
+    side: RED,
+    lines: [{ block: 0, index: 0 }, { block: 0, index: 5 }, { block: ULTIMATE, index: 0 }],
+    ultimateBlock: 0,
+    ultimateOwner: EMPTY,
+  }]);
+  assert.equal(state.board[2], EMPTY);
+  assert.equal(state.lastPos, 9);
+
+  // 什么都不带来的一手只有它自己；非法位置没有连锁
+  const fresh = Game.createGame();
+  assert.deepEqual(Chain.chain(fresh, 40), [{ pos: 40, side: RED, lines: [], ultimateBlock: -1, ultimateOwner: EMPTY }]);
+  assert.deepEqual(Chain.chain(fresh, 81), []);
+});
+
+test('随机对局中，连锁的每一手都是当时唯一的合法位置，带来的内容与逐手落子的一致', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const random = mulberry32(seed);
+    const state = Game.createGame();
+    let info = Game.analyze(state);
+
+    while (!info.gameOver) {
+      const before = state.board.join('');
+      for (const start of info.legal) {
+        const moves = Chain.chain(state, start);
+        const replay = { board: state.board.slice(), lastPos: state.lastPos };
+        let earlier = info;
+        assert.equal(moves[0].pos, start, `seed ${seed}: 连锁的第一手不是悬停的位置`);
+        moves.forEach((move, k) => {
+          if (k > 0) assert.deepEqual(earlier.legal, [move.pos], `seed ${seed}: 强制落子不是唯一的合法位置`);
+          assert.equal(move.side, earlier.turn, `seed ${seed}: 落子方不对`);
+          assert.equal(Game.place(replay, move.pos), true);
+          const later = Game.analyze(replay);
+          const effect = { lines: move.lines, ultimateBlock: move.ultimateBlock, ultimateOwner: move.ultimateOwner };
+          assert.deepEqual(effect, ownEffect(earlier, later), `seed ${seed}: 第 ${k} 手带来的内容不对`);
+          earlier = later;
+        });
+        assert.ok(earlier.gameOver || earlier.legal.length !== 1, `seed ${seed}: 连锁反应提前结束`);
+      }
+      // 计算连锁不改变局面
+      assert.equal(state.board.join(''), before, `seed ${seed}: 计算连锁改变了局面`);
+
+      assert.equal(Game.place(state, info.legal[Math.floor(random() * info.legal.length)]), true);
+      info = Game.analyze(state);
+    }
+  }
+});

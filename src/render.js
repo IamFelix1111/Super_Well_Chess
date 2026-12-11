@@ -145,7 +145,6 @@
     const scale = unit / CELL;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, ctx.canvas.width / dpr, ctx.canvas.height / dpr);
-    ctx.globalAlpha = 1;
     ctx.lineCap = 'butt';
 
     // 相邻宫格左上角之间的距离
@@ -154,6 +153,8 @@
       const x = margin + (index % 3) * stride;
       const y = margin + Math.floor(index / 3) * stride;
 
+      // 上一个宫格最后画的东西（悬停预览的棋子、连线）可能留着半透明，网格总是不透明
+      ctx.globalAlpha = 1;
       // 网格：外圈贴在宫格边线内侧，与相邻宫格各画各的
       ctx.strokeStyle = colors.grid;
       for (let i = 0; i <= 3; i++) {

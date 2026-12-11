@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Game = require('../src/game.js');
+const Chain = require('../src/chain.js');
 const Render = require('../src/render.js');
 
 const { RED, BLUE, EMPTY, ANY_BLOCK, ULTIMATE_BLOCK, REGULAR_CELLS, CELLS } = Game;
@@ -140,7 +141,7 @@ test('悬停的连锁反应：整条链的棋子、连线、终极子、优势�
     BLUE_ONLY_LINES,
   ], 0);
   const info = Game.analyze(state);
-  const moves = Game.chain(state, 7);
+  const moves = Chain.chain(state, 7);
   const scene = Render.scene(info, moves.map((move) => ({ move, alpha: PREVIEW })));
 
   const previewed = scene.rings.filter((ring) => ring.alpha === PREVIEW);
@@ -158,7 +159,7 @@ test('预览或闪烁优势边框时，允许落子的宫格上照样画绿框�
   const state = boardWith([RED_WINNING_DROP, RED_ONLY_LINES, RED_ONLY_LINES], 9);
   const info = Game.analyze(state);
   assert.deepEqual(info.legal, [2]);
-  const [move] = Game.chain(state, 2);
+  const [move] = Chain.chain(state, 2);
 
   const preview = Render.scene(info, [{ move, alpha: PREVIEW }]);
   assert.deepEqual(preview.frames, [0]);
@@ -183,7 +184,7 @@ test('终极宫格的优势边框也在预览之列，终极宫格上的绿框�
     NO_LINES, [RED, RED, EMPTY, RED, BLUE, RED, BLUE, RED, EMPTY],
   ], 80);
   const info = Game.analyze(state);
-  const [move] = Game.chain(state, 83);
+  const [move] = Chain.chain(state, 83);
   assert.equal(move.ultimateOwner, RED);
   const scene = Render.scene(info, [{ move, alpha: PREVIEW }]);
   assert.deepEqual(scene.borders[ULTIMATE_BLOCK], { side: RED, alpha: PREVIEW });
@@ -211,7 +212,7 @@ test('随机对局中，悬停时预览的内容与连锁下完后的实际内�
 
     while (!info.gameOver) {
       const pos = info.legal[Math.floor(random() * info.legal.length)];
-      const moves = Game.chain(state, pos);
+      const moves = Chain.chain(state, pos);
       const before = names(Render.scene(info, []));
       const preview = Render.scene(info, moves.map((move) => ({ move, alpha: PREVIEW })));
       for (const move of moves) Game.place(state, move.pos);
@@ -247,6 +248,22 @@ test('draw：网格每个宫格 8 条线，按 3×3 排在棋盘画布上，四�
   // 第 4 宫在正中：横竖各隔一个宫格的宽度与一道间距
   const middle = rules()[8 * 4].path;
   assert.deepEqual(middle, [['moveTo', 194.5, 194], ['lineTo', 194.5, 344]]);
+});
+
+test('draw：悬停预览是半透明的，排在它后面宫格的网格仍完全不透明', () => {
+  // 开局没有绿框。悬停在第 0 宫时，预览的环是这块画布上半透明的最后一笔，
+  // 透明度不能带到第 1~8 宫的网格上（那会让这些宫格的线发灰）
+  const state = Game.createGame();
+  const [move] = Chain.chain(state, 4);
+  const painter = fakeContext(1072, 308);
+  Render.draw(painter.ctx, Render.scene(Game.analyze(state), [{ move, alpha: PREVIEW }]), BOARD_VIEW, COLORS);
+
+  const grid = painter.rules().filter((call) => call.style === '#grid');
+  assert.equal(grid.length, 9 * 8);
+  assert.ok(grid.every((call) => call.alpha === 1), '有网格线不是完全不透明的，画出来会发灰');
+  assert.deepEqual(painter.rings().filter((call) => call.alpha === PREVIEW).map((call) => call.path), [
+    [['arc', 79, 79, 15]],
+  ]);
 });
 
 test('draw：棋子是环，连线贯通一行或一列，颜色与透明度按图形给定', () => {
@@ -287,7 +304,7 @@ test('draw：优势边框压在宫格边线上；有绿框时贴在绿框内侧�
   const state = boardWith([RED_WINNING_DROP], 9);
   const info = Game.analyze(state);
   assert.deepEqual(info.legal, [2]);
-  const [move] = Game.chain(state, 2);
+  const [move] = Chain.chain(state, 2);
   assert.equal(move.ultimateBlock, 0);
   const boxes = (painter) => painter.of('strokeRect').map((call) => [call.args, call.style, call.alpha, call.width]);
   // 绿框：3 宽，中心线在宫格边线外 0.5，外沿超出宫格 2。它的内缘围成 (5, 5) 到 (153, 153) 的矩形

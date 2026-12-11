@@ -2,6 +2,7 @@
   'use strict';
 
   const Game = window.SuperWellChess;
+  const Chain = window.SuperWellChain;
   const Layout = window.SuperWellLayout;
   const Render = window.SuperWellRender;
   const api = hasApi(window.electronAPI) ? window.electronAPI : null;
@@ -62,6 +63,11 @@
 
   function sideOf(value) {
     return value === Game.RED ? 'red' : value === Game.BLUE ? 'blue' : '';
+  }
+
+  /** 分数始终显示两位（05、15），个位数前面补 0，宽度不会随分数跳动 */
+  function scoreText(value) {
+    return String(value).padStart(2, '0');
   }
 
   /** 当前盖在局面上的标记：悬停的连锁反应半透明显示，正在闪烁的强制落子按亮灭显示 */
@@ -134,7 +140,7 @@
     if (pos === hoverPos) return;
     hoverPos = pos;
     // 悬停预览是整条狭义连锁反应：这一手，加上之后一连串的强制落子
-    hoverMoves = pos < 0 ? null : Game.chain(state, pos);
+    hoverMoves = pos < 0 ? null : Chain.chain(state, pos);
     paint();
   }
 
@@ -162,7 +168,7 @@
     setHover(-1);
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const pos = info.legal[0];
-    const moves = Game.chain(state, pos);
+    const moves = Chain.chain(state, pos);
     auto = {
       pos,
       current: moves[0],
@@ -220,7 +226,7 @@
   function skipAuto(event) {
     const pos = auto.pos;
     cancelAuto();
-    for (const move of Game.chain(state, pos)) Game.place(state, move.pos);
+    for (const move of Chain.chain(state, pos)) Game.place(state, move.pos);
     render();
     // 指针正停在某一格上：按新的局面给出悬停预览
     const at = event.pointerType === 'touch' ? -1 : cellAt(event);
@@ -231,8 +237,8 @@
     setHover(-1);
     view = Game.analyze(state);
 
-    scoreRedEl.textContent = String(view.redScore);
-    scoreBlueEl.textContent = String(view.blueScore);
+    scoreRedEl.textContent = scoreText(view.redScore);
+    scoreBlueEl.textContent = scoreText(view.blueScore);
 
     if (view.gameOver) {
       turnEl.textContent = view.winner === Game.DRAW ? '平局' : view.winner === Game.RED ? '红胜' : '蓝胜';

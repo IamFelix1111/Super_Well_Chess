@@ -1,5 +1,7 @@
 /*
- * 超级井字棋规则引擎（纯逻辑，不依赖界面）。
+ * 超级井字棋的规则（纯逻辑，不依赖界面）。
+ * 这里只有规则本身：轮流落子、哪里可以落子、优势宫格、计分与胜负。
+ * 界面的行为（只剩一个合法位置时自动落子、狭义连锁反应、悬停预览）在 chain.js 与 app.js 里。
  * 浏览器中挂到 window.SuperWellChess，Node 中通过 module.exports 使用。
  *
  * 棋盘共 90 个格子：0~80 是 9 个常规宫格（每宫 9 格），81~89 是终极宫格。
@@ -194,73 +196,14 @@
     return legalMoves(state).includes(pos);
   }
 
-  /** 执子方在 pos 落一子之后的局面，不改变 state */
+  /**
+   * side 在 pos 落一子之后的局面。不改变 state，也不检查 pos 是否合法，
+   * 用来推演“如果下在这里会怎样”，例如界面的悬停预览。
+   */
   function applied(state, pos, side) {
     const next = { board: state.board.slice(), lastPos: pos };
     next.board[pos] = side;
     return next;
-  }
-
-  /**
-   * 一手落子带来的内容（比较落子前后的局面）：
-   *   lines          新成的线（含新生成的终极子在终极宫格连成的线）
-   *   ultimateBlock  因此成为优势宫格并生成终极子的常规宫格；没有则为 -1
-   *   ultimateOwner  终极宫格因此确定的优势方；没有则为 EMPTY
-   */
-  function effectBetween(before, after) {
-    const lines = [];
-    for (let block = 0; block < BLOCKS; block++) {
-      const base = block * CELLS_PER_BLOCK;
-      for (let index = 0; index < LINES.length; index++) {
-        if (lineOwner(before.effective, base, index) === EMPTY && lineOwner(after.effective, base, index) !== EMPTY) {
-          lines.push({ block, index });
-        }
-      }
-    }
-
-    let ultimateBlock = -1;
-    for (let block = 0; block < REGULAR_BLOCKS; block++) {
-      if (before.advantages[block] === EMPTY && after.advantages[block] !== EMPTY) ultimateBlock = block;
-    }
-
-    const ultimateOwner = before.advantages[ULTIMATE_BLOCK] === EMPTY
-      ? after.advantages[ULTIMATE_BLOCK]
-      : EMPTY;
-
-    return { lines, ultimateBlock, ultimateOwner };
-  }
-
-  /**
-   * 狭义连锁反应：下在 pos 之后一连串的强制落子（每一手都只剩一个合法位置），
-   * 到不再强制或对局结束时为止。不改变局面，返回这一串落子，第一项是 pos 本身：
-   *   [{ pos, side, lines, ultimateBlock, ultimateOwner }, ...]
-   * 每一项的 lines 等是前面几手都已下完时，这一手新增的内容。
-   * pos 不合法时返回空数组；之后没有强制落子时只有第一项。
-   */
-  function chain(state, pos) {
-    let before = analyze(state);
-    if (!before.legal.includes(pos)) return [];
-
-    const moves = [];
-    let current = state;
-    let at = pos;
-    for (;;) {
-      const next = applied(current, at, before.turn);
-      const after = analyze(next);
-      const effect = effectBetween(before, after);
-      moves.push({
-        pos: at,
-        side: before.turn,
-        lines: effect.lines,
-        ultimateBlock: effect.ultimateBlock,
-        ultimateOwner: effect.ultimateOwner,
-      });
-      current = next;
-      before = after;
-      if (after.gameOver || after.legal.length !== 1) break;
-      at = after.legal[0];
-    }
-    return moves;
   }
 
   /** 在 pos 落一子；不合法则返回 false 且局面不变 */
@@ -295,7 +238,7 @@
     analyze,
     legalMoves,
     isLegalMove,
-    chain,
+    applied,
     place,
   };
 });
