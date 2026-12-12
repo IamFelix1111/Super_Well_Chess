@@ -51,8 +51,11 @@ function mulberry32(seed) {
 function fakeContext(width, height) {
   const calls = [];
   let path = [];
-  const state = { strokeStyle: '', lineWidth: 1, globalAlpha: 1, lineCap: 'butt' };
-  const record = (name, extra = {}) => calls.push({ name, style: state.strokeStyle, alpha: state.globalAlpha, width: state.lineWidth, ...extra });
+  const saved = [];
+  const state = { strokeStyle: '', lineWidth: 1, globalAlpha: 1, lineCap: 'butt', globalCompositeOperation: 'source-over' };
+  const record = (name, extra = {}) => calls.push({
+    name, style: state.strokeStyle, alpha: state.globalAlpha, width: state.lineWidth, composite: state.globalCompositeOperation, ...extra,
+  });
   const ctx = {
     canvas: { width, height },
     get strokeStyle() { return state.strokeStyle; },
@@ -63,14 +66,20 @@ function fakeContext(width, height) {
     set globalAlpha(value) { state.globalAlpha = value; },
     get lineCap() { return state.lineCap; },
     set lineCap(value) { state.lineCap = value; },
+    get globalCompositeOperation() { return state.globalCompositeOperation; },
+    set globalCompositeOperation(value) { state.globalCompositeOperation = value; },
     setTransform(...args) { calls.push({ name: 'setTransform', args }); },
     clearRect(...args) { calls.push({ name: 'clearRect', args }); },
+    save() { saved.push({ ...state }); },
+    restore() { Object.assign(state, saved.pop()); },
     beginPath() { path = []; },
     moveTo(x, y) { path.push(['moveTo', x, y]); },
     lineTo(x, y) { path.push(['lineTo', x, y]); },
+    rect(x, y, w, h) { path.push(['rect', x, y, w, h]); },
     arc(x, y, r) { path.push(['arc', x, y, r]); },
     stroke() { record('stroke', { path }); },
     strokeRect(...args) { record('strokeRect', { args }); },
+    fill(rule) { record('fill', { path, rule }); },
   };
   const of = (name) => calls.filter((call) => call.name === name);
   const rings = () => of('stroke').filter((call) => call.path[0][0] === 'arc');
@@ -299,7 +308,7 @@ test('draw：棋子是环，连线贯通一行或一列，颜色与透明度按�
   assert.equal(ultimate.rules().length, 8);
 });
 
-test('draw：优势边框压在宫格边线上；有绿框时贴在绿框内侧，两者都画，预览与闪烁也一样', () => {
+test('draw：优势边框压在宫格边框上，画在绿框之后；绿框在宫格外侧，内侧贴着宫格边框', () => {
   // 第 0 宫只差一格；下在那里会连成两线，并使第 0 宫成为红方优势宫格
   const state = boardWith([RED_WINNING_DROP], 9);
   const info = Game.analyze(state);
@@ -307,20 +316,30 @@ test('draw：优势边框压在宫格边线上；有绿框时贴在绿框内侧�
   const [move] = Chain.chain(state, 2);
   assert.equal(move.ultimateBlock, 0);
   const boxes = (painter) => painter.of('strokeRect').map((call) => [call.args, call.style, call.alpha, call.width]);
-  // 绿框：3 宽，中心线在宫格边线外 0.5，外沿超出宫格 2。它的内缘围成 (5, 5) 到 (153, 153) 的矩形
-  const frame = [[3.5, 3.5, 151, 151], '#green', 1, 3];
-  // 优势边框 2 宽，外缘贴着绿框的内缘：中心线在 (6, 6) 到 (152, 152) 的矩形上
-  const insetBorder = [[6, 6, 146, 146], '#red', 1, 2];
+  const erases = (painter) => painter.of('fill').map((call) => [call.path, call.alpha, call.composite, call.rule]);
+  // 第 0 宫左上角在 (4, 4)。绿框 3 宽，整个在宫格外侧：内缘贴着宫格边框 (4, 4)，外缘在 (1, 1)
+  const frame = [[2.5, 2.5, 153, 153], '#green', 1, 3];
+  // 优势边框 2 宽，中心线在宫格边线上：外缘 (3, 3)，内缘 (5, 5)，盖住网格的外圈和绿框最里侧的 1
+  const border = [[4, 4, 150, 150], '#red', 1, 2];
 
   const lit = fakeContext(1072, 308);
   Render.draw(lit.ctx, Render.scene(info, [{ move, alpha: 1 }]), BOARD_VIEW, COLORS);
-  assert.deepEqual(boxes(lit), [frame, insetBorder]);
+  // 不透明的优势边框直接盖在绿框上，两者都看得见
+  assert.deepEqual(boxes(lit), [frame, border]);
+  assert.deepEqual(erases(lit), []);
   assert.equal(lit.rings().length, 9);
 
   const preview = fakeContext(1072, 308);
   Render.draw(preview.ctx, Render.scene(info, [{ move, alpha: PREVIEW }]), BOARD_VIEW, COLORS);
-  // 半透明的优势边框预览不挤掉绿框，自己也没有被盖住
-  assert.deepEqual(boxes(preview), [frame, [[6, 6, 146, 146], '#red', PREVIEW, 2]]);
+  assert.deepEqual(boxes(preview), [frame, [[4, 4, 150, 150], '#red', PREVIEW, 2]]);
+  // 半透明的优势边框先把它底下的绿框、网格线擦掉（只剩页面背景）再画，不混进别的颜色
+  assert.deepEqual(erases(preview), [[
+    [['rect', 3, 3, 152, 152], ['rect', 5, 5, 148, 148]], 1, 'destination-out', 'evenodd',
+  ]]);
+  assert.deepEqual(
+    preview.calls.filter((call) => call.name === 'strokeRect' || call.name === 'fill').map((call) => `${call.name} ${call.style}`),
+    ['strokeRect #green', 'fill #red', 'strokeRect #red'],
+  );
   // 悬停的第 2 格：半透明的环画在该格中心
   assert.deepEqual(preview.rings().filter((call) => call.alpha === PREVIEW).map((call) => call.path), [
     [['arc', 129, 29, 15]],
@@ -331,9 +350,10 @@ test('draw：优势边框压在宫格边线上；有绿框时贴在绿框内侧�
   // 灭的那一拍不画这一手带来的内容，只剩绿框
   assert.equal(dark.rings().length, 8);
   assert.deepEqual(boxes(dark), [frame]);
+  assert.deepEqual(erases(dark), []);
 });
 
-test('draw：没有绿框的宫格上，优势边框压在宫格边线上，内外各超出 1', () => {
+test('draw：没有绿框的宫格上，优势边框同样压在宫格边线上，内外各超出 1', () => {
   // 第 0 宫是红方优势宫格；上一步指向第 4 宫，绿框在第 4 宫
   const info = Game.analyze(boardWith([RED_ONLY_LINES, null, null, null, null], 40));
   assert.equal(info.allowed, 4);
@@ -341,21 +361,78 @@ test('draw：没有绿框的宫格上，优势边框压在宫格边线上，内�
   Render.draw(painter.ctx, Render.scene(info, []), BOARD_VIEW, COLORS);
   const boxes = painter.of('strokeRect').map((call) => [call.args, call.style, call.alpha, call.width]);
   assert.deepEqual(boxes.filter(([, style]) => style === '#red'), [[[4, 4, 150, 150], '#red', 1, 2]]);
-  // 第 4 宫左上角在 (194, 194)
-  assert.deepEqual(boxes.filter(([, style]) => style === '#green'), [[[193.5, 193.5, 151, 151], '#green', 1, 3]]);
+  // 第 4 宫左上角在 (194, 194)：绿框的内缘贴着它，外缘在 (191, 191)
+  assert.deepEqual(boxes.filter(([, style]) => style === '#green'), [[[192.5, 192.5, 153, 153], '#green', 1, 3]]);
 });
 
-test('draw：可任意落子时绿框围住整个棋盘', () => {
+test('draw：可任意落子时绿框围住整个棋盘，边上宫格的优势边框盖在它上面', () => {
+  const none = { rings: [], lines: [], borders: new Array(10).fill(null), frames: [] };
   const painter = fakeContext(1072, 308);
-  Render.draw(painter.ctx, { rings: [], lines: [], borders: [], frames: [], boardFrame: true }, BOARD_VIEW, COLORS);
-  // 中心线在棋盘边线外 0.5：左 4 - 0.5 - 1.5 = 2 处是外沿，右边扩到 534.5 + 1.5 = 536
+  Render.draw(painter.ctx, { ...none, boardFrame: true }, BOARD_VIEW, COLORS);
+  // 棋盘左上角在 (4, 4)，边长 450 + 2 × 40 = 530。绿框 3 宽，整个在棋盘外侧：
+  // 内缘贴着棋盘边框，外缘在 (1, 1)，到 (537, 537)
   assert.deepEqual(painter.of('strokeRect').map((call) => [call.args, call.style]), [
-    [[3.5, 3.5, 531, 531], '#green'],
+    [[2.5, 2.5, 533, 533], '#green'],
   ]);
+
+  // 左上角宫格是红方优势宫格：先画整盘绿框，再画压在宫格边框上的优势边框
+  const edged = fakeContext(1072, 308);
+  Render.draw(edged.ctx, { ...none, boardFrame: true, borders: [{ side: RED, alpha: 1 }, ...none.borders.slice(1)] }, BOARD_VIEW, COLORS);
+  assert.deepEqual(
+    edged.of('strokeRect').map((call) => [call.args, call.style]),
+    [[[2.5, 2.5, 533, 533], '#green'], [[4, 4, 150, 150], '#red']],
+  );
+
   // 终极宫格的画布上没有整盘绿框
   const ultimate = fakeContext(308, 308);
-  Render.draw(ultimate.ctx, { rings: [], lines: [], borders: [], frames: [], boardFrame: true }, ULTIMATE_VIEW, COLORS);
+  Render.draw(ultimate.ctx, { ...none, boardFrame: true }, ULTIMATE_VIEW, COLORS);
   assert.equal(ultimate.of('strokeRect').length, 0);
+});
+
+test('draw：宫格边缘不在整数像素上时，绿框的内缘与网格线的外缘重合，优势边框恰好盖住网格线', () => {
+  // 一格 47 像素、像素密度 1.25：宫格左上角换算到设备像素是 4.7，不在像素边界上。
+  // 第 0 宫是红方优势宫格，第 4 宫有绿框
+  const unit = 47;
+  const view = { unit, gap: 38, margin: Render.MARGIN * unit / 50, dpr: 1.25, blocks: [0, 1, 2, 3, 4, 5, 6, 7, 8] };
+  const info = Game.analyze(boardWith([RED_ONLY_LINES, null, null, null, null], 40));
+  const painter = fakeContext(2000, 600);
+  Render.draw(painter.ctx, Render.scene(info, []), view, COLORS);
+
+  const same = (a, b) => Math.abs(a - b) < 1e-9;
+  const onPixel = (value) => Number.isInteger(Math.round(value * view.dpr * 1e6) / 1e6);
+  const grid = (block) => {
+    // 只看网格线（连线也是用同样的方式画的，会混进来）
+    const own = painter.rules().filter((call) => call.style === COLORS.grid).slice(block * 8, block * 8 + 8);
+    // 依次是左、上两条外圈线的外缘，右、下两条外圈线的外缘，以及网格线的宽度
+    return {
+      left: own[0].path[0][1] - own[0].width / 2,
+      top: own[1].path[0][2] - own[1].width / 2,
+      right: own[6].path[0][1] + own[6].width / 2,
+      bottom: own[7].path[0][2] + own[7].width / 2,
+      line: own[0].width,
+    };
+  };
+  for (const [block, style] of [[4, '#green'], [0, '#red']]) {
+    const found = painter.of('strokeRect').find((call) => call.style === style);
+    const [x, y, width, height] = found.args;
+    // 方框的四条边都落在设备像素边界上
+    for (const edge of [x - found.width / 2, y - found.width / 2, x + width + found.width / 2, y + height + found.width / 2]) {
+      assert.ok(onPixel(edge), `第 ${block} 宫的方框边 ${edge} 不在设备像素边界上`);
+    }
+    const g = grid(block);
+    const box = { left: x, top: y, right: x + width, bottom: y + height };
+    const half = found.width / 2;
+    if (style === '#green') {
+      // 绿框贴在网格线的外侧：内缘就是网格线的外缘
+      assert.ok(same(box.left + half, g.left) && same(box.top + half, g.top) && same(box.right - half, g.right) && same(box.bottom - half, g.bottom));
+      assert.ok(box.left + half < g.left + g.line, '绿框盖住了宫格外圈的网格线');
+    } else {
+      // 优势边框压在网格线上：内缘是网格线的内缘，外缘在网格线外缘之外一个网格线的宽度
+      assert.equal(found.width, 2 * g.line);
+      assert.ok(same(box.left + half, g.left + g.line) && same(box.top + half, g.top + g.line) && same(box.right - half, g.right - g.line) && same(box.bottom - half, g.bottom - g.line));
+      assert.ok(same(box.left - half, g.left - g.line) && same(box.top - half, g.top - g.line) && same(box.right + half, g.right + g.line) && same(box.bottom + half, g.bottom + g.line));
+    }
+  }
 });
 
 test('draw：按屏幕像素密度放大画布，细线的边落在整数设备像素上', () => {

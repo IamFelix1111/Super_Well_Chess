@@ -110,25 +110,50 @@
   }
 
   /**
-   * 一个方框：边线宽 lineWidth，中心线在方框（x, y, width, height）的边线之外 outset 处，
-   * 四条边都往外扩。边线的内外缘都对齐像素边界。返回边线内缘围成的矩形。
+   * 宫格外圈网格线的外缘围成的矩形（CSS 像素，落在设备像素边界上）：
+   * 宫格左上角在 (x, y)，边长 size，网格线宽 line。取整与画网格时一致。
+   * 绿框贴在它外面，优势边框压在它上面：三者以它为准，不会因为各自取整而错开一个像素。
    */
-  function box(ctx, x, y, width, height, outset, lineWidth, dpr) {
-    ctx.lineWidth = thickness(lineWidth, dpr);
-    const half = ctx.lineWidth / 2;
-    const left = snap(x - outset - half, dpr) + half;
-    const top = snap(y - outset - half, dpr) + half;
-    const right = snap(x + width + outset + half, dpr) - half;
-    const bottom = snap(y + height + outset + half, dpr) - half;
-    ctx.strokeRect(left, top, right - left, bottom - top);
-    return { left: left + half, top: top + half, right: right - half, bottom: bottom - half };
+  function rim(x, y, size, line, dpr) {
+    const width = thickness(line, dpr);
+    return {
+      left: snap(x, dpr),
+      top: snap(y, dpr),
+      right: snap(x + size - line, dpr) + width,
+      bottom: snap(y + size - line, dpr) + width,
+    };
   }
 
-  /** 沿着 inside 的四条边向内侧画一圈边线，外缘贴着 inside（它的四边已对齐像素边界） */
-  function band(ctx, inside, lineWidth, dpr) {
-    ctx.lineWidth = thickness(lineWidth, dpr);
-    const half = ctx.lineWidth / 2;
-    ctx.strokeRect(inside.left + half, inside.top + half, inside.right - inside.left - 2 * half, inside.bottom - inside.top - 2 * half);
+  /** 贴着 edge 的外侧画一圈线，线宽 lineWidth：内侧与 edge 的边重合 */
+  function frameAround(ctx, edge, lineWidth, dpr) {
+    const line = thickness(lineWidth, dpr);
+    const half = line / 2;
+    ctx.lineWidth = line;
+    ctx.strokeRect(edge.left - half, edge.top - half, edge.right - edge.left + line, edge.bottom - edge.top + line);
+  }
+
+  /**
+   * 优势边框：压在 edge 上，盖住宫格外圈的网格线，里外各超出 reach（至少 1 个设备像素）。
+   * 半透明时（悬停预览）先把它底下的东西擦掉再画：透出来的只有页面背景，
+   * 看起来就是不透明的边框调暗了，不会混进绿框、网格线的颜色。
+   */
+  function borderOn(ctx, edge, reach, dpr, alpha) {
+    const out = thickness(reach, dpr);
+    const width = edge.right - edge.left;
+    const height = edge.bottom - edge.top;
+    if (alpha < 1) {
+      ctx.save();
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath();
+      ctx.rect(edge.left - out, edge.top - out, width + 2 * out, height + 2 * out);
+      ctx.rect(edge.left + out, edge.top + out, width - 2 * out, height - 2 * out);
+      ctx.fill('evenodd');
+      ctx.restore();
+    }
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = 2 * out;
+    ctx.strokeRect(edge.left, edge.top, width, height);
   }
 
   /**
@@ -149,9 +174,23 @@
 
     // 相邻宫格左上角之间的距离
     const stride = BLOCK * scale + gap;
+    const cornerOf = (index) => ({ x: margin + (index % 3) * stride, y: margin + Math.floor(index / 3) * stride });
+
+    // 可任意落子时，绿框画在整个棋盘的外围，内侧贴着棋盘最外圈的网格线（只画在放着 9 个宫格的那块画布上）。
+    // 先画它：边上宫格的优势边框要盖在它上面
+    if (scene.boardFrame && blocks.length > 1) {
+      const rimOf = (index) => {
+        const at = cornerOf(index);
+        return rim(at.x, at.y, BLOCK * scale, scale, dpr);
+      };
+      const [topLeft, topRight, bottomLeft] = [0, 2, 6].map(rimOf);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = colors.green;
+      frameAround(ctx, { left: topLeft.left, top: topLeft.top, right: topRight.right, bottom: bottomLeft.bottom }, 3 * scale, dpr);
+    }
+
     blocks.forEach((block, index) => {
-      const x = margin + (index % 3) * stride;
-      const y = margin + Math.floor(index / 3) * stride;
+      const { x, y } = cornerOf(index);
 
       // 上一个宫格最后画的东西（悬停预览的棋子、连线）可能留着半透明，网格总是不透明
       ctx.globalAlpha = 1;
@@ -191,31 +230,21 @@
         else rule(ctx, x + at, y, x + at, y + BLOCK * scale, 3 * scale, dpr);
       }
 
-      // 绿框 3 宽，外沿超出宫格 2。优势边框 2 宽：没有绿框时压在宫格边线上，内外各超出 1；
-      // 有绿框时紧贴在绿框的内侧，这样绿框与优势边框（含预览、闪烁的）都看得见，谁也不挤掉谁
-      const framed = scene.frames.includes(block);
-      let inside = { left: x, top: y, right: x + BLOCK * scale, bottom: y + BLOCK * scale };
-      if (framed) {
+      // 绿框 3 宽，贴在宫格外圈网格线的外侧，内侧与网格线的外缘重合
+      const edge = rim(x, y, BLOCK * scale, scale, dpr);
+      if (scene.frames.includes(block)) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = colors.green;
-        inside = box(ctx, x, y, BLOCK * scale, BLOCK * scale, 0.5 * scale, 3 * scale, dpr);
+        frameAround(ctx, edge, 3 * scale, dpr);
       }
+      // 优势边框压在宫格外圈的网格线上，里外各超出 1，有没有绿框都在同一位置。
+      // 画在绿框之后，盖住绿框最里侧的 1：绿框与优势边框（含预览、闪烁的）都看得见
       const border = scene.borders[block];
       if (border && border.alpha > 0) {
-        ctx.globalAlpha = border.alpha;
         ctx.strokeStyle = colors[border.side];
-        if (framed) band(ctx, inside, 2 * scale, dpr);
-        else box(ctx, x, y, BLOCK * scale, BLOCK * scale, 0, 2 * scale, dpr);
+        borderOn(ctx, edge, scale, dpr, border.alpha);
       }
     });
-
-    // 可任意落子时，绿框画在整个棋盘的外围（只画在放着 9 个宫格的那块画布上）
-    if (scene.boardFrame && blocks.length > 1) {
-      const span = 3 * BLOCK * scale + 2 * gap;
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = colors.green;
-      box(ctx, margin, margin, span, span, 0.5 * scale, 3 * scale, dpr);
-    }
     ctx.globalAlpha = 1;
   }
 
