@@ -1,8 +1,8 @@
 {
-  "name": "超级井字棋（Super Well Chess）",
-  "short_name": "超级井字棋",
-  "description": "带优势宫格与终极宫格的井字棋变体，双人同屏。",
-  "lang": "zh-CN",
+  "name": "Super Well Chess",
+  "short_name": "Super Well Chess",
+  "description": "A same-screen, two-player tic-tac-toe variant with advantage blocks and an ultimate block, also against the computer.",
+  "lang": "en",
   "dir": "ltr",
   "start_url": "./",
   "scope": "./",

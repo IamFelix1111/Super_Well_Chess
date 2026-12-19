@@ -52,7 +52,7 @@ function fakeContext(width, height) {
   const calls = [];
   let path = [];
   const saved = [];
-  const state = { strokeStyle: '', lineWidth: 1, globalAlpha: 1, lineCap: 'butt', globalCompositeOperation: 'source-over' };
+  const state = { strokeStyle: '', fillStyle: '', lineWidth: 1, globalAlpha: 1, lineCap: 'butt', globalCompositeOperation: 'source-over' };
   const record = (name, extra = {}) => calls.push({
     name, style: state.strokeStyle, alpha: state.globalAlpha, width: state.lineWidth, composite: state.globalCompositeOperation, ...extra,
   });
@@ -60,6 +60,8 @@ function fakeContext(width, height) {
     canvas: { width, height },
     get strokeStyle() { return state.strokeStyle; },
     set strokeStyle(value) { state.strokeStyle = value; },
+    get fillStyle() { return state.fillStyle; },
+    set fillStyle(value) { state.fillStyle = value; },
     get lineWidth() { return state.lineWidth; },
     set lineWidth(value) { state.lineWidth = value; },
     get globalAlpha() { return state.globalAlpha; },
@@ -79,6 +81,7 @@ function fakeContext(width, height) {
     arc(x, y, r) { path.push(['arc', x, y, r]); },
     stroke() { record('stroke', { path }); },
     strokeRect(...args) { record('strokeRect', { args }); },
+    fillRect(...args) { record('fillRect', { args, style: state.fillStyle }); },
     fill(rule) { record('fill', { path, rule }); },
   };
   const of = (name) => calls.filter((call) => call.name === name);
@@ -453,4 +456,45 @@ test('draw：按屏幕像素密度放大画布，细线的边落在整数设备�
   // 棋子环的半径随格子大小缩放：61 / 50 × 15
   assert.equal(rings().length, 1);
   assert.ok(Math.abs(rings()[0].path[0][3] - 18.3) < 1e-9);
+});
+
+test('引导的高亮：宫格铺半透明底色，格子铺底色并在里面画粗框；只画在它所在的那块画布上', () => {
+  const guide = { cells: [40, 72, 85], blocks: [4, Game.ULTIMATE_BLOCK] };
+  const scene = Render.scene(Game.analyze(Game.createGame()), [], guide);
+  assert.deepEqual(scene.guide, guide, 'scene 带着高亮');
+  assert.notEqual(scene.guide, guide, '副本：之后改动传进来的对象不影响要画的图形');
+  assert.equal(Render.scene(Game.analyze(Game.createGame()), []).guide, null);
+  assert.equal(Render.scene(Game.analyze(Game.createGame()), [], null).guide, null);
+
+  const GUIDE = Render.GUIDE_OPACITY;
+  const tinted = (painter) => painter.of('fillRect').map((call) => [call.args, call.style, call.alpha]);
+  const framed = (painter, color) => painter.of('strokeRect').filter((call) => call.style === color).map((call) => [call.args, call.alpha, call.width]);
+
+  // 棋盘画布：第 4 宫整个高亮，里面的第 40 格只加框；第 72 格（第 8 宫左上角）铺底色加框；终极宫格不在这块画布上
+  const board = fakeContext(1072, 1072);
+  Render.draw(board.ctx, scene, { ...BOARD_VIEW, blocks: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { ...COLORS, guide: '#guide' });
+  // 第 4 宫左上角在 (194, 194)，边长 150；第 8 宫在 (384, 384)
+  assert.deepEqual(tinted(board), [
+    [[194, 194, 150, 150], '#guide', GUIDE],
+    [[384, 384, 50, 50], '#guide', GUIDE],
+  ]);
+  // 粗框 3 宽，贴在格子里面：第 40 格在 (244, 244)
+  assert.deepEqual(framed(board, '#guide'), [
+    [[245.5, 245.5, 47, 47], 1, 3],
+    [[385.5, 385.5, 47, 47], 1, 3],
+  ]);
+  // 高亮之后不留半透明：下一个宫格的网格仍然完全不透明
+  assert.equal(board.calls[board.calls.length - 1].alpha, 1);
+
+  // 终极宫格画布：终极宫格整个高亮，里面的第 85 格（正中）只加框；第 4 宫的底色不会画到这里
+  const ultimate = fakeContext(308, 308);
+  Render.draw(ultimate.ctx, scene, ULTIMATE_VIEW, { ...COLORS, guide: '#guide' });
+  assert.deepEqual(tinted(ultimate), [[[4, 4, 150, 150], '#guide', GUIDE]]);
+  assert.deepEqual(framed(ultimate, '#guide'), [[[55.5, 55.5, 47, 47], 1, 3]]);
+
+  // 没有高亮时不多画任何一笔
+  const plain = fakeContext(1072, 308);
+  Render.draw(plain.ctx, Render.scene(Game.analyze(Game.createGame()), []), BOARD_VIEW, { ...COLORS, guide: '#guide' });
+  assert.deepEqual(plain.of('fillRect'), []);
+  assert.equal(plain.calls.some((call) => call.style === '#guide'), false);
 });

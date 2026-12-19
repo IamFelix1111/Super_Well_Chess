@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark" data-side="top">
+<html lang="en" data-theme="dark" data-side="top">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="超级井字棋：3×3 九宫格嵌套加终极宫格的双人同屏井字棋变体，有深浅主题，可调整终极宫格的位置。">
+  <meta name="description" content="Super Well Chess: a tic-tac-toe variant of nested 3×3 blocks plus an ultimate block, with a computer opponent, dark and light themes and a movable ultimate block.">
   <meta name="theme-color" content="#000000">
-  <title>超级井字棋</title>
+  <title>Super Well Chess</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -14,24 +14,65 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- 页面里的文字是英语（脚本没跑起来时的兜底），脚本启动后按界面语言全部换掉 -->
   <header id="toolbar">
-    <button id="btn-new" type="button" class="button" title="重新开始（N）">重新开始</button>
-    <button id="btn-rotate" type="button" class="button" title="切换终极宫格与信息的位置（R）">旋转</button>
-    <button id="btn-theme" type="button" class="button button-end" title="切换深色 / 浅色主题（T）">主题：深色</button>
+    <button id="btn-new" type="button" class="button" title="New game (N)">New game</button>
+    <button id="btn-rotate" type="button" class="button" title="Move the ultimate block and the info panel (R)">Rotate</button>
+    <label class="menu" id="lang">
+      <span class="menu-face" aria-hidden="true">
+        <svg class="menu-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+        <span class="menu-name" id="lang-name">English</span>
+        <svg class="menu-caret" viewBox="0 0 12 12"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <select id="lang-select" aria-label="Language"></select>
+    </label>
+    <!-- 对局方式：双人对弈，或者电脑执一方（执蓝、执红各一组，每组三个棋力）。样子与语言菜单相同 -->
+    <label class="menu" id="mode">
+      <span class="menu-face" aria-hidden="true">
+        <svg class="menu-icon" viewBox="0 0 24 24" fill="currentColor"><path id="mode-shape" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+        <span class="menu-side" id="mode-side" hidden></span>
+        <span class="menu-name" id="mode-name">Two players</span>
+        <svg class="menu-caret" viewBox="0 0 12 12"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <select id="mode-select" aria-label="Game mode: two players" title="Game mode: two players">
+        <option value="none" selected>Two players</option>
+        <optgroup label="Computer plays Blue">
+          <option value="blue-easy">Easy</option>
+          <option value="blue-normal">Normal</option>
+          <option value="blue-hard">Hard</option>
+        </optgroup>
+        <optgroup label="Computer plays Red">
+          <option value="red-easy">Easy</option>
+          <option value="red-normal">Normal</option>
+          <option value="red-hard">Hard</option>
+        </optgroup>
+      </select>
+    </label>
+    <button id="btn-theme" type="button" class="button button-end" title="Switch between the dark and the light theme (T)">Theme: dark</button>
   </header>
+
+  <!-- 规则引导的面板：引导进行时才显示（文字由脚本填入，这里只是脚本没跑起来时的英语兜底） -->
+  <aside id="tutorial" class="tutorial" aria-labelledby="tutorial-title" hidden>
+    <div class="tutorial-inner">
+      <h2 class="tutorial-title" id="tutorial-title">Rules tutorial</h2>
+      <div class="tutorial-body" id="tutorial-body"></div>
+      <div class="tutorial-actions" id="tutorial-actions"></div>
+    </div>
+  </aside>
 
   <main id="board-area">
     <div class="stage" id="stage">
-      <section class="info info-score" aria-label="得分">
-        <div class="score red"><span class="score-label">红:</span><span class="score-value" id="score-red">00</span></div>
-        <div class="score blue"><span class="score-label">蓝:</span><span class="score-value" id="score-blue">00</span></div>
+      <section class="info info-score" id="score-panel" aria-label="Score">
+        <div class="score red"><span class="score-label" id="label-red">Red:</span><span class="score-value" id="score-red">00</span></div>
+        <div class="score blue"><span class="score-label" id="label-blue">Blue:</span><span class="score-value" id="score-blue">00</span></div>
       </section>
-      <div class="block-slot" id="ultimate"><canvas role="img" aria-label="终极宫格"></canvas></div>
+      <div class="block-slot" id="ultimate"><canvas role="img" aria-label="Ultimate block"></canvas></div>
       <section class="info info-turn">
-        <span id="turn">红方
-执子</span>
+        <span id="turn">Red
+to move</span>
+        <button id="btn-tutorial" class="tutorial-link" type="button" hidden>Rules tutorial</button>
       </section>
-      <div class="block-slot" id="board"><canvas role="img" aria-label="棋盘"></canvas></div>
+      <div class="block-slot" id="board"><canvas role="img" aria-label="Board"></canvas></div>
     </div>
   </main>
 
@@ -39,6 +80,10 @@
   <script src="chain.js"></script>
   <script src="layout.js"></script>
   <script src="render.js"></script>
+  <script src="i18n.js"></script>
+  <script src="tutorial.js"></script>
+  <script src="ai.js"></script>
+  <script src="settings.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

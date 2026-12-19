@@ -1,28 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { SIDES } = require('../src/layout.js');
-
-const THEMES = ['dark', 'light'];
-const DEFAULT_SETTINGS = Object.freeze({ theme: 'dark', side: 'top' });
-
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** 丢弃未知字段，非法值回落到默认值 */
-function normalizeSettings(input) {
-  const source = isPlainObject(input) ? input : {};
-  return {
-    theme: THEMES.includes(source.theme) ? source.theme : DEFAULT_SETTINGS.theme,
-    side: SIDES.includes(source.side) ? source.side : DEFAULT_SETTINGS.side,
-  };
-}
+// 设置里有哪几项、哪些值算对：与网页版共用一份
+const { THEMES, isLang, COMPUTERS, isLevel, DEFAULT_SETTINGS, isPlainObject, normalizeSettings } = require('../src/settings.js');
 
 function readSettings(file) {
   try {
     return normalizeSettings(JSON.parse(fs.readFileSync(file, 'utf8')));
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return normalizeSettings(DEFAULT_SETTINGS);
   }
 }
 
@@ -33,4 +18,4 @@ function writeSettings(file, settings) {
   return normalized;
 }
 
-module.exports = { THEMES, DEFAULT_SETTINGS, isPlainObject, normalizeSettings, readSettings, writeSettings };
+module.exports = { THEMES, isLang, COMPUTERS, isLevel, DEFAULT_SETTINGS, isPlainObject, normalizeSettings, readSettings, writeSettings };

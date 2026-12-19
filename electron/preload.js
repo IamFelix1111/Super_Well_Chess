@@ -4,5 +4,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('electronAPI', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
-  confirmRestart: () => ipcRenderer.invoke('game:confirm-restart'),
+  // lang 是界面正在用的语言，确认框用它来画
+  confirmRestart: (lang) => ipcRenderer.invoke('game:confirm-restart', lang),
 });

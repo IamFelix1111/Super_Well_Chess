@@ -2,18 +2,19 @@
 
 [![License: LGPL v3](https://img.shields.io/badge/License-LGPL%20v3-blue.svg)](LICENSE)
 
-双人同屏的井字棋变体：9 个小九宫格拼成的大棋盘，外加一个“终极宫格”。你的落点决定对手下一手必须下在哪个宫格；一旦赢下一个宫格（优势宫格），终极宫格里就多出一枚终极子。所有格子占满后按连线计分，分数高的一方获胜。
+双人同屏（也可以和电脑下）的井字棋变体：9 个小九宫格拼成的大棋盘，外加一个“终极宫格”。你的落点决定对手下一手必须下在哪个宫格；一旦赢下一个宫格（优势宫格），终极宫格里就多出一枚终极子。所有格子占满后按连线计分，分数高的一方获胜。
 
 **在线试玩：[GitHub Pages](https://iamfelix1111.github.io/Super_Well_Chess/) · [Netlify](https://super-well-chess.netlify.app/)**
 
 ![游戏截图](docs/screenshot.png)
 
-规则与界面是分开的，文档和代码都各自独立：规则只决定哪里可以落子、怎样计分；界面决定这些怎样呈现，以及怎样替玩家省去不必点的落子。
+规则与界面是分开的，文档和代码都各自独立：规则只决定哪里可以落子、怎样计分；界面决定这些怎样呈现，以及怎样替玩家省去不必点的落子；电脑只读取规则的答案，决定自己下一手落在哪里。
 
 | | 文档 | 代码 |
 | --- | --- | --- |
 | 规则 | [Super_Well_Chess.md](Super_Well_Chess.md)（游戏规则） | `src/game.js` |
-| 界面 | [INTERFACE.md](INTERFACE.md)（界面说明） | `src/chain.js`、`src/layout.js`、`src/render.js`、`src/app.js` 等 |
+| 界面 | [INTERFACE.md](INTERFACE.md)（界面说明） | `src/chain.js`、`src/layout.js`、`src/render.js`、`src/i18n.js`、`src/tutorial.js`、`src/app.js` 等 |
+| 电脑 | [INTERFACE.md](INTERFACE.md) 九（人机对弈） | `src/ai.js` |
 
 ## 规则
 
@@ -33,7 +34,11 @@
 - **强制落子**：只剩一个合法位置时不必点，棋子闪烁三下（亮、灭、亮、灭、亮）后自动落下，它带来的连线、终极子也一起闪烁。
 - **狭义连锁反应**：一手落下后又只剩一个合法位置，就会一连串自动落下去。不想等的时候，**点击任意位置**，这一串立即下完（这一下不算落子）。
 - **预览**：鼠标悬停在一个可以落子的格子上时，这一手会引发的整条狭义连锁反应都用半透明显示——棋子、连线、宫格的优势边框、终极子、终极宫格的连线和边框。
-- **工具栏**：重新开始（`N`）、旋转（`R`，切换终极宫格与信息区的位置：上 → 右 → 下 → 左）、主题（`T`，深色 / 浅色）。
+- **工具栏**：重新开始（`N`）、旋转（`R`，切换终极宫格与信息区的位置：上 → 右 → 下 → 左）、主题（`T`，深色 / 浅色）、语言菜单、对局方式菜单。
+- **人机对弈**：在对局方式菜单里选“电脑执蓝”或“电脑执红”，棋力有入门、普通、较强三档；也可以两个人下（默认）。规则完全一样：强制落子照常自动落下，终局阶段双方照常在终极宫格里落子。轮到电脑时信息区显示“思考中”，这时你不能落子；对局中途可以随时换对局方式或棋力。
+- **规则引导**：第一次打开时自动开始，带着你下完一整局，边下边讲规则；点在不该落子的地方会说明原因，这一局没遇到的情况最后用摆好的局面补上。看过一次（中途点“退出引导”也算）之后不再自动开始，之后可以随时从对局结果下方的「规则引导」再引导一遍。
+- **接着下**：没下完的一局会自动保存，下次打开接着下。
+- **多语言**：界面有 11 种语言（德语、英语、西班牙语、法语、意大利语、日语、韩语、葡萄牙语、俄语、简体中文、繁體中文），默认跟随浏览器（桌面版跟随系统）的语言，可在工具栏的语言菜单里切换，选择会被记住。
 
 ### 画面上的标记
 
@@ -44,8 +49,10 @@
 | 红圈 / 蓝圈 | 已落下的子；同色三连处画一条粗线 |
 | 半透明的圈、线、边框 | 悬停预览（见上文） |
 | 闪烁的棋子 | 即将自动落下的那一手 |
-| 红: 00 / 蓝: 05 | 双方当前得分，始终显示两位 |
+| 琥珀色的底色与粗框 | 规则引导指出的宫格与格子 |
+| 红: 00 / 蓝: 05 | 双方当前得分，始终显示两位（文字随界面语言变化，下同） |
 | 红方执子 / 蓝方执子 / 红胜 / 蓝胜 / 平局 | 当前执子方，或终局结果 |
+| 电脑执红 思考中… / 电脑执蓝 思考中… | 人机对弈：轮到电脑，它正在想 |
 
 ## 运行
 
@@ -56,7 +63,7 @@
 - 用浏览器直接打开 `src/index.html`；或者
 - 把 `src/` 整个目录发布到任意静态托管服务（GitHub Pages、Netlify 等）。
 
-网页版带有应用清单（PWA）：通过 http 或 https 访问时，在 Chrome / Edge 的地址栏菜单里选择“安装”，即可像桌面应用一样打开。主题和终极宫格的位置保存在浏览器本地。
+网页版带有应用清单（PWA）：通过 http 或 https 访问时，在 Chrome / Edge 的地址栏菜单里选择“安装”，即可像桌面应用一样打开。主题、终极宫格的位置、界面语言、对局方式、没下完的一局和规则引导的进度保存在浏览器本地。
 
 ### 桌面版（Electron）
 
@@ -74,7 +81,7 @@ $env:ELECTRON_MIRROR='https://npmmirror.com/mirrors/electron/'
 npm start
 ```
 
-主题与终极宫格的位置会自动保存，下次启动时恢复。
+主题、终极宫格的位置、界面语言、对局方式、没下完的一局和规则引导的进度会自动保存，下次启动时恢复。
 
 ### 测试
 
@@ -84,17 +91,22 @@ npm test
 
 ## 项目结构
 
-规则与界面在代码里也是分开的：`game.js` 不依赖任何其他文件，也不知道界面的存在；界面的各个文件通过它导出的接口读取规则。
+规则与界面在代码里也是分开的：`game.js` 不依赖任何其他文件，也不知道界面的存在；界面的各个文件和电脑（`ai.js`）通过它导出的接口读取规则。
 
 | 路径 | 归属 | 内容 |
 | --- | --- | --- |
 | `src/game.js` | 规则 | 局面分析、合法性、计分、推演（纯逻辑，不依赖界面） |
 | `src/chain.js` | 界面 | 狭义连锁反应：一手落子之后一连串的强制落子 |
 | `src/layout.js` | 界面 | 棋盘尺寸与窗口布局的计算 |
-| `src/render.js` | 界面 | 把局面整理成要绘制的图形（棋子、连线、边框、绿框、预览） |
-| `src/app.js` | 界面 | 页面逻辑：canvas 绘制、落子、悬停预览、闪烁与自动落子、设置 |
-| `src/index.html`、`styles.css`、图标、`manifest.webmanifest` | 界面 | 页面与网页应用清单 |
-| `electron/` | 界面 | 桌面版外壳：窗口、设置文件、重新开始的确认框 |
+| `src/render.js` | 界面 | 把局面整理成要绘制的图形（棋子、连线、边框、绿框、预览、引导的高亮） |
+| `src/i18n.js` | 界面 | 界面文字的 11 种语言版本，以及按浏览器语言挑选语言、取文字的函数 |
+| `src/tutorial.js` | 界面 | 规则引导的逻辑：讲哪些情况、摆好的局面、引导的进度与保存（纯逻辑，不碰页面） |
+| `src/ai.js` | 电脑 | 人机对弈：三档棋力，往前推演选下一手，残局算到底（纯逻辑，不依赖界面） |
+| `src/settings.js` | 界面 | 设置的校验：有哪几项、默认值是什么、哪些值算对、不对的回落成什么；桌面版与网页版共用这一份（纯逻辑，不碰页面） |
+| `src/app.js` | 界面 | 页面逻辑：canvas 绘制、落子、悬停预览、闪烁与自动落子、设置、规则引导与人机对弈的接线 |
+| `src/index.html`、`styles.css`、图标、`manifest.*.webmanifest` | 界面 | 页面、样式与网页应用清单（每种界面语言一份） |
+| `electron/` | 界面 | 桌面版外壳：窗口、设置文件（含没下完的一局与引导的进度）、重新开始的确认框 |
+| `tools/find-positions.js` | — | 给规则引导搜索摆好的局面（开发时用） |
 | `test/` | — | 单元测试（`node --test`），规则与界面各有各的测试文件 |
 | `Super_Well_Chess.md` | 文档 | 游戏规则 |
 | `INTERFACE.md` | 文档 | 界面说明 |
@@ -110,11 +122,11 @@ npm test
 
 ## English
 
-Super Well Chess is a two-player, same-screen tic-tac-toe variant. The board is a 3×3 arrangement of 3×3 blocks plus one extra *ultimate* block (90 cells in total). Your move's position inside its block selects the block your opponent must play in; as soon as a block is decided in your favour, one of your ultimate pieces appears in the matching cell of the ultimate block. When every cell is taken, the player with more points wins.
+Super Well Chess is a same-screen tic-tac-toe variant for two players — or for one player against the computer. The board is a 3×3 arrangement of 3×3 blocks plus one extra *ultimate* block (90 cells in total). Your move's position inside its block selects the block your opponent must play in; as soon as a block is decided in your favour, one of your ultimate pieces appears in the matching cell of the ultimate block. When every cell is taken, the player with more points wins.
 
 **Play online: [GitHub Pages](https://iamfelix1111.github.io/Super_Well_Chess/) · [Netlify](https://super-well-chess.netlify.app/)**
 
-The rules and the interface are kept apart, in the code as well as in the documentation: the rules (`src/game.js`) only say where a move may be played and how points are scored; the interface (`src/chain.js`, `src/render.js`, `src/app.js`, …) decides how that is shown. Both documents are in Chinese: [rules](Super_Well_Chess.md), [interface](INTERFACE.md).
+The rules and the interface are kept apart, in the code as well as in the documentation: the rules (`src/game.js`) only say where a move may be played and how points are scored; the interface (`src/chain.js`, `src/render.js`, `src/app.js`, …) decides how that is shown; the computer player (`src/ai.js`) only reads the rules' answers to pick its next move. Both documents are in Chinese: [rules](Super_Well_Chess.md), [interface](INTERFACE.md).
 
 ### Rules in short
 
@@ -129,12 +141,15 @@ The rules and the interface are kept apart, in the code as well as in the docume
 - When only one legal move is left, the piece blinks three times and is placed automatically, together with whatever it creates. A sequence of such forced moves is a **chain reaction**; click anywhere to finish it at once (that click does not count as a move).
 - Hovering over a legal cell previews the whole chain reaction — pieces, lines, block borders and ultimate pieces — at reduced opacity.
 - The green frame marks the block you may play in (the whole 9×9 board when any block is allowed); a red or blue border marks an advantage block.
-- Toolbar: new game (`N`), rotate (`R`, moves the ultimate block and the info panel: top → right → bottom → left), theme (`T`).
-- The interface is in Chinese: 红 / 蓝 are the two scores (always two digits, e.g. 05), 红方执子 / 蓝方执子 means Red / Blue to move, 红胜 / 蓝胜 / 平局 means Red wins / Blue wins / Draw.
+- Toolbar: new game (`N`), rotate (`R`, moves the ultimate block and the info panel: top → right → bottom → left), theme (`T`), language menu, game mode menu.
+- **Against the computer**: in the game mode menu choose “Computer plays Blue” or “Computer plays Red”, with three levels of strength (Easy, Normal, Hard); by default two people play. The rules are exactly the same: forced moves still drop in by themselves, and in the final phase both sides play in the ultimate block as usual. While the computer is thinking the info panel says so and you cannot move; you can change the mode or the level at any point in a game.
+- **Rules tutorial**: it starts by itself the first time you open the game and walks you through a whole game, explaining each rule as it comes up and saying why a click was not allowed. Situations that game does not produce are shown afterwards from prepared positions. Once you have seen it (clicking “Exit tutorial” midway counts), it no longer starts by itself; the small “Rules tutorial” button under the result starts it again.
+- **Unfinished games are saved**: the next time you open the game, you continue where you left off.
+- The interface speaks 11 languages (German, English, Spanish, French, Italian, Japanese, Korean, Portuguese, Russian, Simplified Chinese, Traditional Chinese). It follows your browser's preferred languages — the system language in the desktop version — until you pick a language from the toolbar; the choice is remembered. In English the info panel shows `Red: 00` / `Blue: 05` for the scores, `Red to move` / `Blue to move`, and `Red wins` / `Blue wins` / `Draw` as the result.
 
 ### Run it
 
-The web version is the static `src/` folder: open `src/index.html` in a browser, or host the folder anywhere. It ships a web app manifest, so it can be installed as a PWA.
+The web version is the static `src/` folder: open `src/index.html` in a browser, or host the folder anywhere. It ships a web app manifest (once per interface language), so it can be installed as a PWA. Settings (including the game mode), unfinished games and the tutorial's progress are kept in the browser.
 
 For the desktop version (Electron; Node.js 22.12 or later):
 

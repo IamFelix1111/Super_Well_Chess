@@ -1,7 +1,9 @@
 const { dialog, ipcMain } = require('electron');
 const { SIDES } = require('../src/layout.js');
-const { THEMES, isPlainObject, readSettings, writeSettings } = require('./settings.js');
+const { AUTO, resolve, t } = require('../src/i18n.js');
+const { THEMES, isLang, COMPUTERS, isLevel, isPlainObject, readSettings, writeSettings } = require('./settings.js');
 const { rotateWindow } = require('./window.js');
+const { cleanGame, cleanTutorial } = require('../src/tutorial.js');
 
 // 视口与内容区在非 100% 缩放下可能相差 1 像素
 const VIEWPORT_TOLERANCE = 2;
@@ -60,14 +62,25 @@ function registerIpc({ settingsFile, getWindow, onSettingsChanged = () => {} }) 
     if (!isPlainObject(patch)) throw new TypeError('settings patch must be an object');
     if ('theme' in patch && !THEMES.includes(patch.theme)) throw new TypeError(`unknown theme: ${patch.theme}`);
     if ('side' in patch && !SIDES.includes(patch.side)) throw new TypeError(`unknown side: ${patch.side}`);
+    if ('lang' in patch && !isLang(patch.lang)) throw new TypeError(`unknown language: ${patch.lang}`);
+    if ('computer' in patch && !COMPUTERS.includes(patch.computer)) throw new TypeError(`unknown computer side: ${patch.computer}`);
+    if ('level' in patch && !isLevel(patch.level)) throw new TypeError(`unknown level: ${patch.level}`);
+    // 一局的着法与引导的进度由页面记下（每落一子、每讲一张卡片都会发来）：只校验形状
+    if ('game' in patch && patch.game !== null && !cleanGame(patch.game)) throw new TypeError('game must be a list of cells');
+    if ('tutorial' in patch && !isPlainObject(patch.tutorial)) throw new TypeError('tutorial progress must be an object');
 
     const next = {
       theme: 'theme' in patch ? patch.theme : settings.theme,
       side: 'side' in patch ? patch.side : settings.side,
+      lang: 'lang' in patch ? patch.lang : settings.lang,
+      computer: 'computer' in patch ? patch.computer : settings.computer,
+      level: 'level' in patch ? patch.level : settings.level,
+      game: 'game' in patch ? cleanGame(patch.game) : settings.game,
+      tutorial: 'tutorial' in patch ? cleanTutorial(patch.tutorial) : settings.tutorial,
     };
     const win = getWindow();
-    // 换边时格子大小以渲染进程的实际视口为准，与它的 layout() 口径一致
-    rotateWindow(win, settings.side, next.side, await readViewport(win));
+    // 换边时格子大小以渲染进程的实际视口为准，与它的 layout() 口径一致；不换边就不必去问页面
+    rotateWindow(win, settings.side, next.side, next.side === settings.side ? null : await readViewport(win));
     settings = next;
     try {
       writeSettings(settingsFile, settings);
@@ -78,15 +91,17 @@ function registerIpc({ settingsFile, getWindow, onSettingsChanged = () => {} }) 
     return { ...settings };
   });
 
-  ipcMain.handle('game:confirm-restart', async (event) => {
+  ipcMain.handle('game:confirm-restart', async (event, lang) => {
     requireMainWindow(event);
     const win = getWindow();
     if (!win) return false;
+    // 对话框用页面正在显示的语言，由页面随请求带来；不是语言代码时退回英语
+    const language = resolve(typeof lang === 'string' ? lang : AUTO, []);
     const { response } = await dialog.showMessageBox(win, {
       type: 'question',
-      title: '重新开始',
-      message: '当前对局尚未结束，确定重新开始吗？',
-      buttons: ['确定', '取消'],
+      title: t(language, 'confirm-title'),
+      message: t(language, 'confirm-message'),
+      buttons: [t(language, 'confirm-ok'), t(language, 'confirm-cancel')],
       defaultId: 0,
       cancelId: 1,
       noLink: true,

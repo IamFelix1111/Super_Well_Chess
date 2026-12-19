@@ -6,6 +6,21 @@
   --u: 50;
   --gap: 40px;
   --margin: 4px;
+  /* 规则引导的面板占的高度：固定不变，长文字在面板里滚动，棋盘不会在两张卡片之间跳动 */
+  --tutorial-height: 160px;
+}
+
+/* 矮窗口下面板矮一些，给棋盘多留地方 */
+@media (max-height: 680px) {
+  :root {
+    --tutorial-height: 120px;
+  }
+}
+
+@media (max-height: 480px) {
+  :root {
+    --tutorial-height: 88px;
+  }
 }
 
 html[data-theme="dark"] {
@@ -16,6 +31,8 @@ html[data-theme="dark"] {
   --red: #ff0000;
   --blue: #0064ff;
   --green: #00dc50;
+  /* 规则引导的高亮：琥珀色，与红、蓝、绿都分得开 */
+  --guide: #ffc400;
   --toolbar-bg: #111111;
   --toolbar-border: #2c2c2c;
   --button-bg: #1f1f1f;
@@ -33,6 +50,7 @@ html[data-theme="light"] {
   --red: #e00000;
   --blue: #0050e0;
   --green: #009a3a;
+  --guide: #e08a00;
   --toolbar-bg: #f3f3f3;
   --toolbar-border: #d9d9d9;
   --button-bg: #ffffff;
@@ -84,6 +102,7 @@ body {
 }
 
 .button {
+  flex: none;
   font: 14px/1 var(--font-ui);
   padding: 8px 14px;
   border: 1px solid var(--button-border);
@@ -91,6 +110,8 @@ body {
   background: var(--button-bg);
   color: var(--button-fg);
   cursor: pointer;
+  /* 窗口再窄也不折行、不挤扁：放不下时由下面的窄窗口规则逐档收紧 */
+  white-space: nowrap;
 }
 
 .button:hover {
@@ -106,8 +127,290 @@ body {
   outline-offset: 1px;
 }
 
+/* 引导进行中“重新开始”不生效（那一局由引导面板上的按钮决定），按钮显示为不可用 */
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.button:disabled:hover {
+  background: var(--button-bg);
+}
+
+.button:disabled:active {
+  transform: none;
+}
+
 .button-end {
   margin-left: auto;
+}
+
+/* ---------- 规则引导的面板 ---------- */
+
+/* 在工具栏下方、棋盘上方占一行，高度固定；正文放不下时在面板里滚动 */
+.tutorial {
+  flex: none;
+  height: var(--tutorial-height);
+  padding: 8px 12px;
+  background: var(--toolbar-bg);
+  border-bottom: 1px solid var(--toolbar-border);
+  overflow: hidden;
+}
+
+.tutorial[hidden] {
+  display: none;
+}
+
+/*
+ * 标题占一行；下面正文在左，按钮竖排在右。整块居中、一行不拉得太长（窗口很宽时）。
+ * 按钮的位置固定：不随文字长短、按钮多少挪动，连着点“继续”时手不用找。
+ * 竖排是为了窄窗口：横排的三个按钮在手机宽度上会折成两行，把矮窗口里的正文挤得看不见。
+ */
+.tutorial-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "title title"
+    "body actions";
+  column-gap: 12px;
+  width: 100%;
+  max-width: 760px;
+  height: 100%;
+  margin: 0 auto;
+}
+
+.tutorial-title {
+  grid-area: title;
+  margin: 0 0 6px;
+  color: var(--guide);
+  font: 600 14px/1.25 var(--font-ui);
+}
+
+.tutorial-body {
+  grid-area: body;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  /* 正文放不下要滚动时，滚动条细一点、颜色淡一点：窄窗口里正文本来就窄 */
+  scrollbar-width: thin;
+  scrollbar-color: var(--button-border) transparent;
+  font: 14px/1.45 var(--font-ui);
+  /* 窗口很窄、按钮的文字又长时正文只剩很窄一条：放不下的长单词从中间断开，不横向溢出 */
+  overflow-wrap: anywhere;
+}
+
+.tutorial-body p {
+  margin: 0;
+}
+
+.tutorial-body p + p {
+  margin-top: 4px;
+}
+
+/* 竖排的按钮与最宽的那个一样宽，从上面排起 */
+.tutorial-actions {
+  grid-area: actions;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tutorial .button {
+  padding: 6px 12px;
+}
+
+/* 矮窗口下面板矮：按钮收紧，竖排的三个也放得下 */
+@media (max-height: 680px) {
+  .tutorial .button {
+    padding: 3px 12px;
+  }
+
+  .tutorial-actions {
+    gap: 4px;
+  }
+}
+
+/* 最矮的窗口放不下标题那一行：省掉它 */
+@media (max-height: 480px) {
+  .tutorial-title {
+    display: none;
+  }
+
+  .tutorial-actions {
+    gap: 2px;
+  }
+}
+
+/*
+ * 对局结束后结果下方的小按钮：再引导一遍。
+ * 文字比所在的那一格宽时（小窗口里、文字长的语言），脚本用 --fit 把字号缩小；缩到头还放不下就折成两行
+ */
+.tutorial-link {
+  flex: none;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--button-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--button-fg);
+  font: max(11px, calc(var(--u) * 0.22px * var(--fit, 1))) / 1.3 var(--font-ui);
+  text-align: center;
+  cursor: pointer;
+}
+
+.tutorial-link[hidden] {
+  display: none;
+}
+
+.tutorial-link:hover {
+  background: var(--button-hover);
+}
+
+.tutorial-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* ---------- 工具栏里的两个菜单：语言、对局方式 ---------- */
+
+/* 外观由 .menu-face 画出；真正的 <select> 透明地盖在它上面，点击、键盘和读屏走的都是它 */
+.menu {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.menu-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--button-border);
+  border-radius: 6px;
+  background: var(--button-bg);
+  color: var(--button-fg);
+  font: 14px/1 var(--font-ui);
+  white-space: nowrap;
+}
+
+.menu:hover .menu-face {
+  background: var(--button-hover);
+}
+
+.menu-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.menu-caret {
+  width: 10px;
+  height: 10px;
+}
+
+.menu select {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.menu:focus-within .menu-face {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* 对局方式：电脑执哪一方，用那一方颜色的小圆点表示；双人对弈时不显示 */
+.menu-side {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.menu-side[data-side="red"] {
+  background: var(--red);
+}
+
+.menu-side[data-side="blue"] {
+  background: var(--blue);
+}
+
+.menu-side[hidden] {
+  display: none;
+}
+
+/* ---------- 窄窗口 ---------- */
+
+/* 各语言的按钮长短不一（俄语、法语最长），窗口窄时按档收紧，一档比一档紧，保证每种语言都放得下、不折行。
+   用到哪一档不按窗口宽度定：app.js 量过工具栏（fitToolbar），把用上的各档写在 #toolbar 的 data-compact 里。
+     1  两个菜单只留图标（对局方式还留着表示电脑执哪一方的小圆点），按钮收小一号
+     2  间距与留白再收一档
+     3  连菜单的箭头也省掉，只留图标
+     4  最窄的屏幕（320 像素一类）：留白与字号再收一点，好让最长的几种语言（俄语、法语在人机对弈时）也放得下 */
+#toolbar[data-compact~="1"] {
+  gap: 6px;
+  padding: 0 10px;
+}
+
+#toolbar[data-compact~="1"] .button {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+#toolbar[data-compact~="1"] .menu-face {
+  padding: 0 8px;
+}
+
+#toolbar[data-compact~="1"] .menu-name {
+  display: none;
+}
+
+#toolbar[data-compact~="2"] {
+  gap: 4px;
+  padding: 0 6px;
+}
+
+#toolbar[data-compact~="2"] .button {
+  padding: 8px;
+  font-size: 12px;
+}
+
+#toolbar[data-compact~="2"] .menu-face {
+  padding: 0 6px;
+}
+
+#toolbar[data-compact~="3"] {
+  gap: 2px;
+  padding: 0 4px;
+}
+
+#toolbar[data-compact~="3"] .menu-face {
+  padding: 0 5px;
+}
+
+#toolbar[data-compact~="3"] .menu-caret {
+  display: none;
+}
+
+#toolbar[data-compact~="4"] {
+  padding: 0 3px;
+}
+
+#toolbar[data-compact~="4"] .button {
+  padding: 8px 5px;
+  font-size: 11px;
+}
+
+#toolbar[data-compact~="4"] .menu-face {
+  padding: 0 3px;
 }
 
 /* ---------- 舞台布局：终极宫格与信息区随 data-side 换边 ---------- */
@@ -215,7 +518,8 @@ html[data-side="left"] .stage {
   display: flex;
   align-items: baseline;
   gap: 0.25em;
-  font-size: calc(var(--u) * 0.8px);
+  /* --fit 不大于 1：文字比所在的那一格宽时（有的语言里“红:”很长），脚本把字号按它缩小 */
+  font-size: calc(var(--u) * 0.8px * var(--fit, 1));
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -236,14 +540,19 @@ html[data-side="left"] .stage {
 }
 
 #turn {
-  font-size: calc(var(--u) * 0.8px);
+  font-size: calc(var(--u) * 0.8px * var(--fit, 1));
   line-height: 1.15;
   text-align: center;
   white-space: pre-line;
 }
 
+/* 电脑的“思考中”自带换行（两行）：不在格里再折行，放不下时由脚本缩小字号，文字可以伸进两侧的间距 */
+#turn.thinking {
+  white-space: pre;
+}
+
 #turn.game-over {
-  font-size: calc(var(--u) * 0.9px);
+  font-size: calc(var(--u) * 0.9px * var(--fit, 1));
   font-weight: 700;
 }
 

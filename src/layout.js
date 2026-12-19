@@ -17,6 +17,9 @@
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const BASE_UNIT = 60;
   const MIN_UNIT = 24;
+  // 规则引导的面板占去一行时允许的最小格子：桌面版最小的窗口（加上矮窗口里的面板）连 24 都放不下，
+  // 这时再小一点也比让棋盘出滚动条好
+  const PANEL_MIN_UNIT = 18;
   const MAX_UNIT = 240;
   const TOOLBAR_HEIGHT = 40;
   const SCREEN_MARGIN = 24;
@@ -67,11 +70,14 @@
     return { width: area.width, height: area.height + TOOLBAR_HEIGHT };
   }
 
-  /** 在给定窗口内容区尺寸（含工具栏）下能放下的最大整数格子大小 */
-  function unitFor(side, width, height) {
+  /**
+   * 在给定窗口内容区尺寸（含工具栏）下能放下的最大整数格子大小。
+   * extra 是被别的栏占去的高度（规则引导的面板），格子按剩下的地方算，最小可以到 PANEL_MIN_UNIT。
+   */
+  function unitFor(side, width, height, extra = 0) {
     const { cols, rows } = gridShape(side);
     const availableWidth = Math.max(0, width);
-    const availableHeight = Math.max(0, height - TOOLBAR_HEIGHT);
+    const availableHeight = Math.max(0, height - TOOLBAR_HEIGHT - Math.max(0, extra));
     const estimate = Math.floor(Math.min(
       availableWidth / (cols + GAP_RATIO * (cols / 3 - 1) + 2 * MARGIN_RATIO),
       availableHeight / (rows + GAP_RATIO * (rows / 3 - 1) + 2 * MARGIN_RATIO),
@@ -81,8 +87,9 @@
       return area.width <= availableWidth && area.height <= availableHeight;
     };
 
-    let unit = Math.max(MIN_UNIT, Math.min(MAX_UNIT, estimate));
-    while (unit > MIN_UNIT && !fits(unit)) unit -= 1;
+    const floor = extra > 0 ? PANEL_MIN_UNIT : MIN_UNIT;
+    let unit = Math.max(floor, Math.min(MAX_UNIT, estimate));
+    while (unit > floor && !fits(unit)) unit -= 1;
     while (unit < MAX_UNIT && fits(unit + 1)) unit += 1;
     return unit;
   }
@@ -158,6 +165,7 @@
     SIDES,
     BASE_UNIT,
     MIN_UNIT,
+    PANEL_MIN_UNIT,
     MAX_UNIT,
     TOOLBAR_HEIGHT,
     SCREEN_MARGIN,

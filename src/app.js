@@ -5,10 +5,14 @@
   const Chain = window.SuperWellChain;
   const Layout = window.SuperWellLayout;
   const Render = window.SuperWellRender;
+  const I18n = window.SuperWellI18n;
+  const Tutorial = window.SuperWellTutorial;
+  const AI = window.SuperWellAI;
+  const Settings = window.SuperWellSettings;
   const api = hasApi(window.electronAPI) ? window.electronAPI : null;
 
-  const SIDE_LABELS = { top: '上方', right: '右侧', bottom: '下方', left: '左侧' };
-  const DEFAULT_SETTINGS = { theme: 'dark', side: 'top' };
+  // 设置里有哪几项、默认值是什么，与桌面版的主进程共用一份
+  const DEFAULT_SETTINGS = Settings.DEFAULT_SETTINGS;
   const STORAGE_KEY = 'super-well-chess.settings';
   // 只剩一个合法位置时，棋子闪烁三下（亮、灭、亮、灭、亮）后自动落子
   const BLINK_STEPS = 5;
@@ -17,17 +21,47 @@
   const BLINK_RESUME_GAP = 500;
   // 系统要求减少动效时不闪烁，静止显示片刻再落子
   const STILL_HOLD = 600;
+  // 信息区的文字最多伸进两侧间距里的部分，占间距的多少
+  const FIT_SPILL = 0.8;
+  // 规则引导快进时，一手与下一手之间隔的时间
+  const FAST_INTERVAL = 150;
+  // 电脑的“思考中”至少显示这么久：算得快也看得出它走了一步
+  const THINKING_DELAY = 500;
+  // 窗口窄时工具栏按档收紧（样式表里 #toolbar[data-compact] 的一到四档）：放得下就不再收
+  const COMPACT_LEVELS = 4;
+  // 对局方式菜单上的图标：两个人（双人对弈）、机器人（人机对弈），与语言菜单的地球图标同一套
+  const PEOPLE_SHAPE = 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z';
+  const ROBOT_SHAPE = 'M20 9V7c0-1.1-.9-2-2-2h-3c0-1.66-1.34-3-3-3S9 3.34 9 5H6c-1.1 0-2 .9-2 2v2c-1.66 0-3 1.34-3 3s1.34 3 3 3v4c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4c1.66 0 3-1.34 3-3s-1.34-3-3-3zM7.5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S9.83 13 9 13s-1.5-.67-1.5-1.5zM16 17H8v-2h8v2zm-1-4c-.83 0-1.5-.67-1.5-1.5S14.17 10 15 10s1.5.67 1.5 1.5S15.83 13 15 13z';
+  // 介绍页上的链接带来的地址参数：?tutorial=1，打开就自动开始引导
+  const TUTORIAL_QUERY = 'tutorial';
 
   const root = document.documentElement;
   const area = document.getElementById('board-area');
   const stage = document.getElementById('stage');
+  const toolbar = document.getElementById('toolbar');
   const scoreRedEl = document.getElementById('score-red');
   const scoreBlueEl = document.getElementById('score-blue');
   const turnEl = document.getElementById('turn');
   const btnNew = document.getElementById('btn-new');
   const btnRotate = document.getElementById('btn-rotate');
   const btnTheme = document.getElementById('btn-theme');
+  const btnTutorial = document.getElementById('btn-tutorial');
+  const langSelect = document.getElementById('lang-select');
+  const langName = document.getElementById('lang-name');
+  const modeSelect = document.getElementById('mode-select');
+  const modeName = document.getElementById('mode-name');
+  const modeShape = document.getElementById('mode-shape');
+  const modeSide = document.getElementById('mode-side');
+  const labelRedEl = document.getElementById('label-red');
+  const labelBlueEl = document.getElementById('label-blue');
+  const scorePanelEl = document.getElementById('score-panel');
+  const tutorialEl = document.getElementById('tutorial');
+  const tutorialTitleEl = document.getElementById('tutorial-title');
+  const tutorialBodyEl = document.getElementById('tutorial-body');
+  const tutorialActionsEl = document.getElementById('tutorial-actions');
   const themeColorEl = document.querySelector('meta[name="theme-color"]');
+  const descriptionEl = document.querySelector('meta[name="description"]');
+  const manifestEl = document.querySelector('link[rel="manifest"]');
 
   // 两块画布：棋盘上是 9 个常规宫格，另一块只有终极宫格
   const surfaces = [
@@ -38,7 +72,12 @@
   let state = Game.createGame();
   // 最近一次渲染时的局面，绘制以它为准
   let view = Game.analyze(state);
+  // 这一局按落子先后记下的位置（含自动落下的强制落子）：没下完就关掉时存进设置，下次接着下
+  let moves = [];
   let settings = { ...DEFAULT_SETTINGS };
+  // 界面语言（i18n.js 里的语言代码），每次应用设置时由设置里的 lang 得出
+  let lang = I18n.DEFAULT;
+  const t = (key, params) => I18n.t(lang, key, params);
   let busy = false;
   // 画布的尺寸：格子大小、宫格间距、宫格区域距画布边缘的留白（CSS 像素）
   let geometry = { unit: 0, gap: 0, margin: 0 };
@@ -53,6 +92,22 @@
   // 等待自动落子的那一手：{ pos, current, rest, step, steps, interval, start, last, on, frame }
   // current 是正在闪烁的落子，rest 是连锁反应里排在它后面的强制落子
   let auto = null;
+  // 规则引导的进度（tutorial.js 里的纯数据）；null 表示普通对局
+  let lesson = null;
+  // 引导面板此刻的内容（Tutorial.view 的结果）：画高亮时用
+  let panel = null;
+  // 面板上一排按钮对应的动作，与要显示的一样时就留着原来的按钮（焦点不丢）
+  let panelActions = null;
+  // 快进的计时器
+  let fastTimer = 0;
+  // 电脑正在想这一手下哪里：从轮到它起，到它落子为止（信息区显示“思考中”，玩家不能落子）
+  let thinking = false;
+  let thinkingSince = 0;
+  // 替电脑落子的安排：先等一帧把“思考中”画出来，再开始算
+  let computerFrame = 0;
+  let computerTimer = 0;
+  // 这个安排是为哪一个局面做的（render 里的 view）：换了局面就重新安排，旧的安排作废
+  let plannedFor = null;
 
   function hasApi(candidate) {
     return Boolean(candidate)
@@ -68,6 +123,18 @@
   /** 分数始终显示两位（05、15），个位数前面补 0，宽度不会随分数跳动 */
   function scoreText(value) {
     return String(value).padStart(2, '0');
+  }
+
+  /** 现在玩家能不能在棋盘上落子：普通对局；引导里只有基础三手和自己探索时，而且没有讲解卡片挡着 */
+  function playing() {
+    if (!lesson) return true;
+    return !lesson.queue.length && (lesson.stage === 'basic' || lesson.stage === 'explore');
+  }
+
+  /** 落一子，并记下它的位置 */
+  function put(pos) {
+    Game.place(state, pos);
+    moves.push(pos);
   }
 
   /** 当前盖在局面上的标记：悬停的连锁反应半透明显示，正在闪烁的强制落子按亮灭显示 */
@@ -86,13 +153,15 @@
   function paint() {
     // 像素密度可能变了而画布的 CSS 尺寸没变（窗口挪到缩放比例不同的屏幕上），每次绘制前都核对像素数
     for (const surface of surfaces) fit(surface);
-    const scene = Render.scene(view, marks());
+    // 规则引导进行时，面板要指出的格子与宫格高亮
+    const scene = Render.scene(view, marks(), panel);
     // 颜色随主题定义在样式表里
     const style = getComputedStyle(root);
     const color = (name) => style.getPropertyValue(`--${name}`).trim();
     const colors = {
       grid: color('grid'),
       green: color('green'),
+      guide: color('guide'),
       [Game.RED]: color('red'),
       [Game.BLUE]: color('blue'),
     };
@@ -148,7 +217,8 @@
     // 触屏没有悬停：拖动过后不留下预览
     if (event.pointerType === 'touch') return setHover(-1);
     const pos = cellAt(event);
-    setHover(!auto && pos >= 0 && Game.isLegalMove(state, pos) ? pos : -1);
+    // 引导里轮不到玩家落子的时候（卡片、快进、摆好的局面）不预览：该看的是面板指出的地方；轮到电脑时也不预览
+    setHover(!auto && !thinking && playing() && pos >= 0 && Game.isLegalMove(state, pos) ? pos : -1);
   }
 
   function cancelAuto() {
@@ -218,7 +288,7 @@
   function placeAuto() {
     const pos = auto.pos;
     auto = null;
-    Game.place(state, pos);
+    put(pos);
     render();
   }
 
@@ -226,38 +296,281 @@
   function skipAuto(event) {
     const pos = auto.pos;
     cancelAuto();
-    for (const move of Chain.chain(state, pos)) Game.place(state, move.pos);
+    for (const move of Chain.chain(state, pos)) put(move.pos);
     render();
     // 指针正停在某一格上：按新的局面给出悬停预览
     const at = event.pointerType === 'touch' ? -1 : cellAt(event);
-    if (at >= 0 && Game.isLegalMove(state, at)) setHover(at);
+    if (at >= 0 && Game.isLegalMove(state, at) && playing() && !thinking) setHover(at);
+  }
+
+  /* ---------- 人机对弈 ---------- */
+
+  /** 电脑执哪一方；null 表示双人对弈 */
+  function computerSide() {
+    return settings.computer === 'red' ? Game.RED : settings.computer === 'blue' ? Game.BLUE : null;
+  }
+
+  /**
+   * 现在是不是轮到电脑选棋：普通对局（引导里玩家执双方）、轮到它、这一手有得选。
+   * 只剩一个合法位置时没有可选的，照常闪烁后自动落子（见 scheduleAuto）。
+   */
+  function computerToMove() {
+    const side = computerSide();
+    return !lesson && side !== null && !view.gameOver && view.turn === side && view.legal.length > 1;
+  }
+
+  function clearComputer() {
+    cancelAnimationFrame(computerFrame);
+    clearTimeout(computerTimer);
+    computerFrame = 0;
+    computerTimer = 0;
+    plannedFor = null;
+  }
+
+  /**
+   * 每次局面变化之后调用（render 的末尾、设置变化之后）。
+   * 轮到电脑：显示“思考中”，等一帧把它画出来，再开始算；
+   * 不再轮到它（玩家落了子、重新开始、进入引导、换了设置）：收起“思考中”，取消还没执行的安排。
+   */
+  function scheduleComputer() {
+    const pending = computerToMove();
+    // 什么都不用变：不是轮到电脑，或者现有的安排正是为眼前这个局面做的
+    if (pending === thinking && (!pending || plannedFor === view)) return;
+    thinking = pending;
+    updateInfo();
+    fitInfo();
+    clearComputer();
+    if (!pending) return;
+    plannedFor = view;
+    thinkingSince = performance.now();
+    computerFrame = requestAnimationFrame(() => {
+      computerTimer = setTimeout(stepComputer, 0);
+    });
+  }
+
+  /** 让电脑停下：还没落下的那一手取消，信息区不再显示“思考中” */
+  function holdComputer() {
+    if (!thinking) return;
+    thinking = false;
+    updateInfo();
+    fitInfo();
+    clearComputer();
+  }
+
+  function stepComputer() {
+    computerFrame = 0;
+    computerTimer = 0;
+    // 安排之后局面变了：不再落子
+    if (!computerToMove()) return scheduleComputer();
+    // 计算期间界面不动；每一手都有时间上限（见 ai.js 的 LEVELS）
+    const pos = AI.choose(state, { level: settings.level, random: Math.random });
+    // “思考中”至少显示 THINKING_DELAY：算得快就等一会儿再落子
+    const left = THINKING_DELAY - (performance.now() - thinkingSince);
+    if (left > 0) computerTimer = setTimeout(() => placeComputer(pos), left);
+    else placeComputer(pos);
+  }
+
+  function placeComputer(pos) {
+    computerTimer = 0;
+    thinking = false;
+    put(pos);
+    render();
+  }
+
+  function levelName(level) {
+    return level === 'easy' ? t('level-easy') : level === 'normal' ? t('level-normal') : t('level-hard');
+  }
+
+  function sideWord(side) {
+    return side === Game.RED ? t('word-red') : t('word-blue');
+  }
+
+  function thinkingText(side) {
+    return side === Game.RED ? t('thinking-red') : t('thinking-blue');
+  }
+
+  /** 对局方式的菜单：双人对弈一项，电脑执蓝、电脑执红各一组（三个棋力） */
+  function fillModeMenu() {
+    const group = (side) => {
+      const element = document.createElement('optgroup');
+      element.label = side === Game.BLUE ? t('group-blue') : t('group-red');
+      for (const level of Object.keys(AI.LEVELS)) element.append(new Option(levelName(level), `${sideOf(side)}-${level}`));
+      return element;
+    };
+    modeSelect.replaceChildren(new Option(t('mode-two'), 'none'), group(Game.BLUE), group(Game.RED));
+  }
+
+  /** 菜单的选项、图标、圆点和提示与设置保持一致 */
+  function syncModeMenu() {
+    const side = computerSide();
+    modeSelect.value = side === null ? 'none' : `${settings.computer}-${settings.level}`;
+    modeShape.setAttribute('d', side === null ? PEOPLE_SHAPE : ROBOT_SHAPE);
+    modeSide.hidden = side === null;
+    // 双人对弈时不留着上一次的圆点颜色
+    if (side === null) modeSide.removeAttribute('data-side');
+    else modeSide.dataset.side = sideOf(side);
+    modeName.textContent = side === null ? t('mode-two') : levelName(settings.level);
+    const title = side === null ? t('mode-title-two')
+      : t('mode-title-computer', { side: sideWord(side), level: levelName(settings.level) });
+    modeSelect.title = title;
+    modeSelect.setAttribute('aria-label', title);
+  }
+
+  /** 菜单里选了哪一项，对应设置的哪两个值 */
+  function modePatch(value) {
+    const [side, level] = value.split('-');
+    return { computer: side === 'red' || side === 'blue' ? side : 'none', level: AI.LEVELS[level] ? level : settings.level };
+  }
+
+  /** 信息区的文字：双方得分，以及执子方、电脑的“思考中”或终局结果 */
+  function updateInfo() {
+    scoreRedEl.textContent = scoreText(view.redScore);
+    scoreBlueEl.textContent = scoreText(view.blueScore);
+    // “思考中”的两行是文字自带的换行：这时不在格里再折行（样式表里 #turn.thinking），放不下就缩小字号
+    turnEl.classList.toggle('thinking', !view.gameOver && thinking);
+
+    if (view.gameOver) {
+      turnEl.textContent = view.winner === Game.DRAW ? t('result-draw') : view.winner === Game.RED ? t('result-red') : t('result-blue');
+      turnEl.dataset.result = view.winner === Game.DRAW ? 'draw' : sideOf(view.winner);
+      turnEl.classList.add('game-over');
+    } else if (thinking) {
+      // 轮到电脑：这一格显示它正在想，颜色还是它执的那一方
+      turnEl.textContent = thinkingText(computerSide());
+      turnEl.dataset.result = sideOf(view.turn);
+      turnEl.classList.remove('game-over');
+    } else {
+      const owner = sideOf(view.turn);
+      turnEl.textContent = owner === 'red' ? t('turn-red') : t('turn-blue');
+      turnEl.dataset.result = owner;
+      turnEl.classList.remove('game-over');
+    }
+    // 普通对局结束后，结果下面出现再引导一遍的小按钮（引导进行中不出现）
+    btnTutorial.hidden = Boolean(lesson) || !view.gameOver;
+  }
+
+  /**
+   * 信息区里的文字太长时（有的语言里“红:”很长），把它的字号按比例缩小到放得下为止。
+   * 文字居中，可以伸进两侧的间距里，所以可用宽度比所在的那一格多出一段；
+   * 格子、间距与字号都随格子大小等比变化，所以比例只取决于语言和文字本身。
+   */
+  function fitInfo() {
+    const measure = (element) => {
+      element.style.setProperty('--fit', '');
+      const space = element.parentElement.clientWidth + geometry.gap * FIT_SPILL;
+      // 执子方的文字平时会在格内折行，量的时候先不折
+      const wrapping = element.style.whiteSpace;
+      element.style.whiteSpace = 'pre';
+      const width = element.getBoundingClientRect().width;
+      element.style.whiteSpace = wrapping;
+      return Math.min(1, space / Math.max(width, 1));
+    };
+    // 两行得分的字号保持一致：取两者都放得下的比例
+    const scores = [scoreRedEl.parentElement, scoreBlueEl.parentElement];
+    const scoreFit = Math.min(...scores.map(measure));
+    for (const element of scores) element.style.setProperty('--fit', String(scoreFit));
+    turnEl.style.setProperty('--fit', String(measure(turnEl)));
+    // 对局结束后结果下方的小按钮：文字比所在的那一格宽时同样缩小（最小缩到 0.8），再放不下就由样式折行
+    if (!btnTutorial.hidden) {
+      btnTutorial.style.setProperty('--fit', '');
+      btnTutorial.style.whiteSpace = 'pre';
+      btnTutorial.style.maxWidth = 'none';
+      const rect = btnTutorial.getBoundingClientRect();
+      const style = getComputedStyle(btnTutorial);
+      btnTutorial.style.whiteSpace = '';
+      btnTutorial.style.maxWidth = '';
+      const frame = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, name) => sum + parseFloat(style[name]), 0);
+      const text = rect.width - frame;
+      const room = btnTutorial.parentElement.clientWidth + geometry.gap * FIT_SPILL - frame;
+      btnTutorial.style.setProperty('--fit', String(Math.max(0.8, Math.min(1, room / Math.max(text, 1)))));
+    }
+  }
+
+  /** 引导面板的一段文字：取当前语言的译文并填上参数。参数的值可以又是要翻译的文字（{ key }），或这样的一串（连成一行） */
+  function text(item) {
+    const params = {};
+    for (const [name, value] of Object.entries(item.params || {})) {
+      const phrase = value && typeof value === 'object' && typeof value.key === 'string';
+      params[name] = Array.isArray(value) ? I18n.list(lang, value.map(text)) : phrase ? text(value) : value;
+    }
+    return t(item.key, params);
+  }
+
+  /** 引导面板显示此刻该显示的内容：标题、正文、按钮 */
+  function updatePanel(rebuild = false) {
+    panel = lesson ? Tutorial.view(lesson, view, state) : null;
+    if (!lesson) return;
+    tutorialTitleEl.textContent = panel.title ? text(panel.title) : t('tu-title');
+    tutorialBodyEl.replaceChildren(...panel.body.map((item) => {
+      const paragraph = document.createElement('p');
+      paragraph.textContent = text(item);
+      return paragraph;
+    }));
+    // 按钮没变就留着原来的：刚点过的按钮不失焦，连着按回车也能一路“继续”
+    if (rebuild || !panelActions || panelActions.join() !== panel.actions.join()) {
+      panelActions = panel.actions.slice();
+      tutorialActionsEl.replaceChildren(...panel.actions.map((action) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'button';
+        button.dataset.action = action;
+        return button;
+      }));
+    }
+    for (const button of tutorialActionsEl.children) button.textContent = t(Tutorial.LABELS[button.dataset.action]);
+  }
+
+  function refreshPanel() {
+    updatePanel();
+    paint();
+  }
+
+  /** 引导中每落一手之后：找出这一手带来的情况、排好卡片；棋盘静下来时结算 */
+  function lessonTurn() {
+    Tutorial.moved(lesson, view, state);
+    if (!auto && view.legal.length !== 1) Tutorial.settle(lesson, view);
+    updatePanel();
   }
 
   function render() {
     setHover(-1);
     view = Game.analyze(state);
 
-    scoreRedEl.textContent = scoreText(view.redScore);
-    scoreBlueEl.textContent = scoreText(view.blueScore);
+    updateInfo();
+    fitInfo();
 
-    if (view.gameOver) {
-      turnEl.textContent = view.winner === Game.DRAW ? '平局' : view.winner === Game.RED ? '红胜' : '蓝胜';
-      turnEl.dataset.result = view.winner === Game.DRAW ? 'draw' : sideOf(view.winner);
-      turnEl.classList.add('game-over');
-    } else {
-      const owner = sideOf(view.turn);
-      turnEl.textContent = owner === 'red' ? '红方\n执子' : '蓝方\n执子';
-      turnEl.dataset.result = owner;
-      turnEl.classList.remove('game-over');
-    }
-
-    scheduleAuto(view);
+    if (lesson) lessonTurn();
+    // 讲解卡片显示期间，强制落子先不闪烁：按“继续”之后才照常闪烁、自动落子
+    if (!lesson || !lesson.queue.length) scheduleAuto(view);
     paint();
+    // 轮到电脑时安排它落子（引导里不安排）
+    scheduleComputer();
+    if (lesson && lesson.stage === 'fast') scheduleFast();
+    persist();
+  }
+
+  /**
+   * 工具栏放不放得下。各语言的按钮长短不一（俄语、法语最长），所以不按窗口宽度定，而是真的量一量：
+   * 从最松的样子试起（菜单带着文字），放不下就照样式表里的档位一档一档收紧，放得下就停。
+   * 用上的各档写在 #toolbar 的 data-compact 里。
+   */
+  function fitToolbar() {
+    for (let level = 0; ; level++) {
+      if (level === 0) delete toolbar.dataset.compact;
+      else toolbar.dataset.compact = Array.from({ length: level }, (_, index) => index + 1).join(' ');
+      const box = toolbar.getBoundingClientRect();
+      // 最后一个控件（主题）贴着右边的留白；伸进留白里就算放不下
+      const limit = box.right - parseFloat(getComputedStyle(toolbar).paddingRight);
+      if (toolbar.lastElementChild.getBoundingClientRect().right <= limit + 0.5 || level === COMPACT_LEVELS) return;
+    }
   }
 
   function layout() {
+    // 工具栏占的高度不变，先定它收到哪一档
+    fitToolbar();
+    // 引导面板占去的高度：棋盘按剩下的地方算格子大小
+    const extra = tutorialEl.hidden ? 0 : tutorialEl.offsetHeight;
     // unitFor 接收窗口内容区尺寸（含工具栏），与主进程的计算口径一致
-    const unit = Layout.unitFor(settings.side, root.clientWidth, root.clientHeight);
+    const unit = Layout.unitFor(settings.side, root.clientWidth, root.clientHeight, extra);
     geometry = { unit, gap: Layout.spacing(unit).gap, margin: Render.MARGIN * unit / Render.CELL };
     root.style.setProperty('--u', String(unit));
     root.style.setProperty('--gap', `${geometry.gap}px`);
@@ -282,14 +595,49 @@
     }, { once: true });
   }
 
+  /** 把界面上不随局面、主题变化的文字换成当前语言 */
+  function applyLanguage() {
+    root.lang = lang;
+    document.title = t('name');
+    descriptionEl.content = t('summary');
+    // 应用清单（安装成应用时的名称与说明）每种语言一份，英语的那份沿用原来的文件名
+    manifestEl.href = lang === I18n.DEFAULT ? 'manifest.webmanifest' : `manifest.${lang}.webmanifest`;
+    btnNew.textContent = t('new-game');
+    btnNew.title = t('new-game-title', { key: 'N' });
+    btnRotate.textContent = t('rotate');
+    langName.textContent = I18n.LANGS.find((item) => item.code === lang).name;
+    langSelect.title = t('language');
+    langSelect.setAttribute('aria-label', t('language'));
+    // 对局方式菜单里的文字也是译文：整块重写（选项、图标、提示与设置对得上，见 applySettings）
+    fillModeMenu();
+    btnTheme.title = t('theme-title', { key: 'T' });
+    scorePanelEl.setAttribute('aria-label', t('score-label'));
+    labelRedEl.textContent = t('red');
+    labelBlueEl.textContent = t('blue');
+    surfaces[0].canvas.setAttribute('aria-label', t('board-label'));
+    surfaces[1].canvas.setAttribute('aria-label', t('ultimate-label'));
+    btnTutorial.textContent = t('tu-title');
+    // 引导的文字也是译文：面板整块重写
+    if (lesson) updatePanel(true);
+  }
+
   function applySettings() {
+    lang = I18n.resolve(settings.lang, browserLanguages());
+    applyLanguage();
     root.dataset.theme = settings.theme;
     root.dataset.side = settings.side;
-    btnTheme.textContent = settings.theme === 'light' ? '主题：浅色' : '主题：深色';
+    btnTheme.textContent = t('theme-button', { theme: t(settings.theme === 'light' ? 'theme-light' : 'theme-dark') });
     // 浏览器的地址栏、安装成应用后的标题栏跟随主题
     themeColorEl.content = getComputedStyle(root).getPropertyValue('--bg').trim();
-    btnRotate.title = `切换终极宫格与信息的位置，当前在${SIDE_LABELS[settings.side]}（R）`;
+    btnRotate.title = t('rotate-where', { side: t(`side-${settings.side}`), key: 'R' });
+    langSelect.value = lang;
+    syncModeMenu();
     layout();
+    // 信息区的文字也是译文：换了语言要重写，并重新量它放不放得下
+    updateInfo();
+    fitInfo();
+    // 电脑执哪一方、棋力，或者进出引导之后轮不轮到它，都可能变了
+    scheduleComputer();
   }
 
   /** 等待可能到来的窗口尺寸变化处理完毕（最多约 200ms） */
@@ -304,20 +652,25 @@
     });
   }
 
+  /** 浏览器报告的语言，按偏好排序 */
+  function browserLanguages() {
+    return navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+  }
+
   function defaultSettings() {
     // 网页版没有保存过设置时，主题跟随系统
     const light = window.matchMedia('(prefers-color-scheme: light)').matches;
     return { ...DEFAULT_SETTINGS, theme: light ? 'light' : 'dark' };
   }
 
-  /** 网页版把设置存在浏览器本地；内容不对时当作没有保存过 */
+  /**
+   * 网页版把设置存在浏览器本地。读出来时与桌面版用同一份校验（settings.js）：
+   * 存的东西不是一组设置时当作没有保存过（返回 null）。
+   */
   function loadLocalSettings() {
     try {
       const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
-      return {
-        theme: saved.theme === 'light' ? 'light' : 'dark',
-        side: Layout.SIDES.includes(saved.side) ? saved.side : DEFAULT_SETTINGS.side,
-      };
+      return Settings.isPlainObject(saved) ? Settings.normalizeSettings(saved) : null;
     } catch (error) {
       return null;
     }
@@ -328,6 +681,29 @@
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
     } catch (error) {
       // 存不了（例如隐私模式）也照常使用，只是不会记住设置
+    }
+  }
+
+  /**
+   * 把没下完的一局和引导的进度记进设置：每落一手、每讲完一张卡片都会调用，
+   * 所以关掉页面或刷新都不丢（不必等到关窗口那一刻）。
+   * 普通对局只记这一局的着法（一串位置）；引导按阶段记，见 tutorial.js 的 record。
+   * 引导进行中不动普通对局的记录：退出引导时回到那一局。
+   */
+  function persist() {
+    const unfinished = view.placed > 0 && !view.gameOver;
+    const patch = {
+      game: lesson ? settings.game : unfinished ? moves.slice() : null,
+      tutorial: Tutorial.record(lesson, settings.tutorial, moves),
+    };
+    settings = { ...settings, ...patch };
+    if (api) {
+      // 只存进度：不走 updateSettings，不重新排版
+      api.setSettings(patch).catch(() => {
+        // 主进程没收下：下次落子再存
+      });
+    } else {
+      saveLocalSettings();
     }
   }
 
@@ -362,26 +738,264 @@
   }
 
   async function newGame() {
-    if (busy) return;
+    // 规则引导中不重新开始：那一局由面板上的按钮决定
+    if (busy || lesson) return;
     if (Game.analyze(state).placed > 0 && !Game.analyze(state).gameOver) {
       cancelAuto();
-      const confirmed = api ? await api.confirmRestart() : window.confirm('当前对局尚未结束，确定重新开始吗？');
+      // 电脑正在想的那一手先停下：等对话框的这段时间里它不能落子
+      holdComputer();
+      // 桌面版的对话框由主进程画出：把界面的语言告诉它，对话框与界面用同一种语言
+      const confirmed = api ? await api.confirmRestart(lang) : window.confirm(t('confirm-message'));
       if (!confirmed) {
-        // 这一局继续：被取消的自动落子重新来
+        // 这一局继续：被取消的自动落子重新来，轮到电脑它接着想
         scheduleAuto(Game.analyze(state));
+        scheduleComputer();
         paint();
         return;
       }
     }
     cancelAuto();
     state = Game.createGame();
+    moves = [];
     render();
+  }
+
+  /* ---------- 规则引导 ---------- */
+
+  /** 显示引导面板，并把“重新开始”置为不可用 */
+  function showPanel() {
+    panelActions = null;
+    tutorialEl.hidden = false;
+    btnNew.disabled = true;
+    // 面板占去一行，棋盘马上按剩下的地方重新排
+    layout();
+  }
+
+  /** 收起引导面板：此后是普通对局，棋盘占回面板让出的地方 */
+  function hidePanel() {
+    clearFast();
+    lesson = null;
+    panel = null;
+    panelActions = null;
+    tutorialEl.hidden = true;
+    btnNew.disabled = false;
+    updateInfo();
+    layout();
+  }
+
+  /** 之前没下完的那一局：着法回放得出、也确实没下完就接着下，否则开新的一局 */
+  function restoreGame() {
+    const board = settings.game ? Tutorial.replayMoves(settings.game) : null;
+    if (board && !Game.analyze(board).gameOver) {
+      moves = settings.game.slice();
+      return board;
+    }
+    moves = [];
+    return Game.createGame();
+  }
+
+  /** 开始（或接着）引导：从新的一局起步；只补讲几种情况时直接摆出第一个局面 */
+  function enterLesson(progress) {
+    cancelAuto();
+    lesson = progress;
+    state = Game.createGame();
+    moves = [];
+    showPanel();
+    if (lesson.stage === 'supplement') return loadSupplement();
+    render();
+  }
+
+  /** 欢迎页上点了开始：接着上次探索到一半的那一局，或者从基础的三手开始 */
+  function beginLesson() {
+    if (lesson.resume) {
+      const board = Tutorial.resume(lesson, settings.tutorial.explore);
+      if (board) {
+        state = board;
+        // 这一局之前落下的子也算进 moves：之后再存时才是完整的一局
+        moves = settings.tutorial.explore.slice();
+      } else {
+        // 记下的那一局已经不能接着下了（着法不对，或已经下完）：从头来
+        lesson = Tutorial.start(null);
+        lesson.stage = 'basic';
+      }
+    } else {
+      lesson.stage = 'basic';
+    }
+    render();
+  }
+
+  /**
+   * 退出引导也算看过：没讲过的几种照“完成”那样记成 0，以后不当作新增的来补讲，下次打开不再自动进入。
+   * 自己探索时这一局当作普通对局接着下；
+   * 其余阶段棋盘上是引导用的局面，回到之前没下完的那一局，没有就开新的一局。
+   */
+  function exitLesson() {
+    const keep = lesson.stage === 'explore';
+    cancelAuto();
+    // 先趁进度还在时记下“看过”，再收起面板
+    lesson.stage = 'done';
+    persist();
+    if (!keep) state = restoreGame();
+    hidePanel();
+    render();
+  }
+
+  /**
+   * 结束引导，记下看过。整套引导结束时开始新的一局；
+   * 只补讲了几种情况的那一次（规则说明更新过）回到玩家原来没下完的那一局，没有才开新的一局。
+   */
+  function finishLesson() {
+    cancelAuto();
+    lesson.stage = 'done';
+    // 先趁进度还在时记下“看过”，再收起面板
+    persist();
+    if (lesson.brief) {
+      state = restoreGame();
+    } else {
+      state = Game.createGame();
+      moves = [];
+    }
+    hidePanel();
+    render();
+  }
+
+  /** 点了“继续”：这一张卡片讲完了 */
+  function told() {
+    const stage = lesson.stage;
+    Tutorial.next(lesson);
+    // 还排着卡片：接着显示下一张。结算前排着的卡片讲完后，轮到结算的那一段
+    if (lesson.queue.length || stage === 'result') return refreshPanel();
+    // 补充阶段换下一种情况（都补完就停在最后一步）；最后一步上是“回到我的对局”
+    if (stage === 'supplement') return loadSupplement();
+    if (stage === 'done') return finishLesson();
+    // 回到自己探索：被卡片拦下的强制落子现在开始闪烁
+    render();
+  }
+
+  /** 跳到总结：这一局不下完了，直接看遇到了哪些情况 */
+  function toSummary() {
+    cancelAuto();
+    lesson.queue = [];
+    lesson.paused = false;
+    lesson.stage = 'summary';
+    refreshPanel();
+    persist();
+  }
+
+  /** 总结之后：把还没讲过的情况用摆好的局面补上 */
+  function beginSupplement() {
+    cancelAuto();
+    Tutorial.beginSupplement(lesson, Tutorial.missing(lesson).list);
+    return loadSupplement();
+  }
+
+  /** 补充阶段：把轮到的那种情况的摆好的局面放到棋盘上 */
+  function loadSupplement() {
+    cancelAuto();
+    if (lesson.stage !== 'supplement') return refreshPanel();
+    state = Tutorial.replayMoves(Tutorial.position(lesson.supplement.list[lesson.supplement.index]).moves);
+    moves = [];
+    // 先记下摆好的局面的样子再渲染：渲染时的结算要拿它比较，才知道玩家动过手没有
+    Tutorial.loaded(lesson, Game.analyze(state));
+    render();
+  }
+
+  /** 快进：过一会儿替双方落下一手。卡片显示期间、强制落子闪烁期间、暂停时不排下一手 */
+  function scheduleFast() {
+    clearFast();
+    if (!lesson || lesson.stage !== 'fast' || lesson.paused || lesson.queue.length || auto) return;
+    fastTimer = setTimeout(stepFast, FAST_INTERVAL);
+  }
+
+  function clearFast() {
+    clearTimeout(fastTimer);
+    fastTimer = 0;
+  }
+
+  function stepFast() {
+    fastTimer = 0;
+    if (!lesson || lesson.stage !== 'fast' || lesson.paused || lesson.queue.length || auto) return;
+    const pos = Tutorial.pickMove(lesson, state);
+    if (pos < 0) return;
+    put(pos);
+    render();
+  }
+
+  /** 引导中点了一格：引导说行才落子；不行就把它给的原因显示出来 */
+  function playInLesson(pos) {
+    const verdict = Tutorial.click(lesson, view, state, pos);
+    if (!verdict.ok) {
+      // wait：此刻本来就不接受落子（卡片显示中、快进、只看不动的局面），什么也不变
+      if (!verdict.wait) refreshPanel();
+      return;
+    }
+    put(pos);
+    if (lesson.stage === 'basic') Tutorial.accepted(lesson);
+    render();
+  }
+
+  /** 面板上的按钮 */
+  function act(action) {
+    if (!lesson) return;
+    switch (action) {
+      case 'start':
+      case 'resume': return beginLesson();
+      case 'exit': return exitLesson();
+      case 'explore':
+      case 'fast':
+        Tutorial.choose(lesson, action);
+        return render();
+      case 'continue': return told();
+      case 'pause':
+        lesson.paused = true;
+        clearFast();
+        return updatePanel();
+      case 'unpause':
+        lesson.paused = false;
+        updatePanel();
+        return scheduleFast();
+      case 'summary': return toSummary();
+      case 'supplement': return beginSupplement();
+      case 'finish':
+      case 'new': return finishLesson();
+      default:
+    }
+  }
+
+  /**
+   * 打开页面时进入哪一种：
+   * 第一次打开（或从介绍页的链接来）自动开始引导；看过引导的人遇到规则说明更新，只补讲更新过的几种；
+   * 否则是普通对局，接着上次没下完的那一局。
+   */
+  function start() {
+    const url = new URL(window.location.href);
+    const linked = url.searchParams.get(TUTORIAL_QUERY) === '1';
+    if (linked) {
+      // 参数只用一次：从地址栏去掉，刷新时不反复进入
+      url.searchParams.delete(TUTORIAL_QUERY);
+      try {
+        window.history.replaceState(null, '', url);
+      } catch (error) {
+        // 这个地址上不允许改：参数留着也无妨
+      }
+    }
+    const saved = settings.tutorial;
+    if (linked || !saved.seen) return enterLesson(Tutorial.start(saved.explore));
+    const outdated = Tutorial.outdated(saved);
+    if (outdated.length) return enterLesson(Tutorial.startSupplement(outdated, 'tu-updated'));
+    state = restoreGame();
+    render();
+    // 记下的那一局已经不能用了：把它清掉
+    if (settings.game && moves.length === 0) persist();
   }
 
   function handleKeydown(event) {
     if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
     const onButton = event.target instanceof Element && event.target.tagName === 'BUTTON';
     if (onButton && (event.key === 'Enter' || event.key === ' ')) return;
+    // 在语言菜单里敲字母是在选语言，不是快捷键
+    const tag = event.target instanceof Element ? event.target.tagName : '';
+    if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
 
     switch (event.key.toLowerCase()) {
       case 'n': newGame(); break;
@@ -393,9 +1007,14 @@
   }
 
   stage.addEventListener('click', (event) => {
-    // 跳过连锁反应的那一下点击不算落子
-    if (auto || busy || skipClick) return;
-    if (Game.place(state, cellAt(event))) render();
+    // 跳过连锁反应的那一下点击不算落子；轮到电脑时玩家不能落子
+    if (auto || busy || skipClick || thinking) return;
+    const pos = cellAt(event);
+    if (lesson) return playInLesson(pos);
+    if (Game.place(state, pos)) {
+      moves.push(pos);
+      render();
+    }
   });
   window.addEventListener('pointerdown', (event) => {
     skipClick = auto !== null;
@@ -407,6 +1026,20 @@
   btnNew.addEventListener('click', () => newGame());
   btnRotate.addEventListener('click', rotate);
   btnTheme.addEventListener('click', toggleTheme);
+  btnTutorial.addEventListener('click', () => {
+    if (!lesson) enterLesson(Tutorial.start(settings.tutorial.explore));
+  });
+  tutorialActionsEl.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-action]');
+    if (button) act(button.dataset.action);
+  });
+  // 语言菜单里的选项：每种语言用它自己的名字
+  for (const item of I18n.LANGS) {
+    langSelect.append(new Option(item.name, item.code));
+  }
+  langSelect.addEventListener('change', () => updateSettings({ lang: langSelect.value }));
+  // 对局方式：对局中途也能换（换成电脑执一方时，正轮到它就马上开始想）
+  modeSelect.addEventListener('change', () => updateSettings(modePatch(modeSelect.value)));
   window.addEventListener('keydown', handleKeydown);
   window.addEventListener('contextmenu', (event) => event.preventDefault());
   window.addEventListener('resize', layout);
@@ -429,7 +1062,7 @@
       settings = loadLocalSettings() || defaultSettings();
     }
     applySettings();
-    render();
+    start();
     root.dataset.ready = 'true';
   }
 

@@ -19,6 +19,8 @@
   const RING = 15;
   // 预览（悬停的连锁反应、连锁里还没轮到闪烁的强制落子）的半透明程度
   const PREVIEW_OPACITY = 0.55;
+  // 引导高亮的底色有多透明：透过去棋子与连线都还看得清
+  const GUIDE_OPACITY = 0.24;
   // 画布比它画的宫格（或棋盘）四周各宽出这么多单位，放得下超出的边框
   const MARGIN = 4;
 
@@ -29,11 +31,12 @@
    *   borders    优势边框，按宫格序号排列，没有则为 null：{ side, alpha }
    *   frames     绿框围着的宫格序号
    *   boardFrame 是否在整个棋盘的外围画绿框
+   *   guide      规则引导的高亮（{ cells, blocks }，没有则不画）：要点的那几格、正在讲的宫格
    * marks 是盖在实际局面上的标记（{ move, alpha }）：悬停的连锁反应半透明显示，
    * 正在闪烁的强制落子亮着时 alpha 为 1，灭的那一拍为 0。
    * 开局第一手哪里都能下，对局结束后无处落子，这两种情况不画绿框。
    */
-  function scene(info, marks) {
+  function scene(info, marks, guide = null) {
     const rings = [];
     const lines = [];
     const borders = new Array(Game.BLOCKS).fill(null);
@@ -85,7 +88,7 @@
       if (info.allowed === Game.ANY_BLOCK) boardFrame = true;
       else if (info.allowed >= 0) frames.push(info.allowed);
     }
-    return { rings, lines, borders, frames, boardFrame };
+    return { rings, lines, borders, frames, boardFrame, guide: guide ? { cells: guide.cells.slice(), blocks: guide.blocks.slice() } : null };
   }
 
   /** 换算成整数设备像素 */
@@ -157,13 +160,41 @@
   }
 
   /**
+   * 规则引导的高亮，颜色是 colors.guide：宫格铺一层半透明的底色；
+   * 格子铺底色，再在格子里面贴边画一圈粗框（不压网格线）。
+   * 宫格整个高亮时，里面的格子只加框、不再叠一层底色。画在每个宫格的最后，盖在棋子、边框之上。
+   */
+  function highlight(ctx, guide, block, x, y, unit, scale, dpr, color) {
+    const index = (pos) => pos % Game.CELLS_PER_BLOCK;
+    const spots = guide.cells.filter((pos) => Math.floor(pos / Game.CELLS_PER_BLOCK) === block);
+    const whole = guide.blocks.includes(block);
+    if (!spots.length && !whole) return;
+    const side = BLOCK * scale;
+    ctx.globalAlpha = GUIDE_OPACITY;
+    ctx.fillStyle = color;
+    if (whole) ctx.fillRect(x, y, side, side);
+    const line = thickness(3 * scale, dpr);
+    for (const pos of spots) {
+      if (!whole) ctx.fillRect(x + (index(pos) % 3) * unit, y + Math.floor(index(pos) / 3) * unit, unit, unit);
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = line;
+    for (const pos of spots) {
+      const left = x + (index(pos) % 3) * unit;
+      const top = y + Math.floor(index(pos) / 3) * unit;
+      ctx.strokeRect(left + line / 2, top + line / 2, unit - line, unit - line);
+    }
+  }
+
+  /**
    * 把图形画到画布上。view：
    *   unit    一格的边长（CSS 像素）
    *   gap     棋盘上相邻宫格之间的间距（CSS 像素）
    *   margin  宫格区域距画布边缘的留白（CSS 像素）
    *   dpr     一个 CSS 像素对应的设备像素数
    *   blocks  这张画布上的宫格，按 3×3 排列：棋盘是 0~8，终极宫格只有 [9]
-   * colors 以执子方的取值为键给出棋子颜色，另有 grid（网格）与 green（绿框）。
+   * colors 以执子方的取值为键给出棋子颜色，另有 grid（网格）、green（绿框）与 guide（引导的高亮）。
    */
   function draw(ctx, scene, view, colors) {
     const { unit, gap, margin, dpr, blocks } = view;
@@ -244,6 +275,8 @@
         ctx.strokeStyle = colors[border.side];
         borderOn(ctx, edge, scale, dpr, border.alpha);
       }
+
+      if (scene.guide) highlight(ctx, scene.guide, block, x, y, unit, scale, dpr, colors.guide);
     });
     ctx.globalAlpha = 1;
   }
@@ -253,6 +286,7 @@
     BLOCK,
     RING,
     PREVIEW_OPACITY,
+    GUIDE_OPACITY,
     MARGIN,
     scene,
     draw,

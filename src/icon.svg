@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <title>超级井字棋</title>
+  <title>超级井字棋（Super Well Chess）</title>
   <rect width="64" height="64" rx="14" fill="#000000"/>
   <rect x=".5" y=".5" width="63" height="63" rx="13.5" fill="none" stroke="#2c2c2c"/>
   <g fill="none" stroke="#ffffff" stroke-width="3">

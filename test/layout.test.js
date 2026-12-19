@@ -47,7 +47,48 @@ test('窗口太小时格子保持最小值 24，不小于 0', () => {
     assert.equal(Layout.unitFor(side, 0, 0), Layout.MIN_UNIT);
     assert.equal(Layout.unitFor(side, 10, 10), Layout.MIN_UNIT);
     assert.ok(Layout.unitFor(side, 100000, 100000) <= Layout.MAX_UNIT);
+    assert.equal(Layout.unitFor(side, 100000, 100000, 0), Layout.unitFor(side, 100000, 100000));
+    // 面板比窗口还高：剩余高度当作 0
+    assert.equal(Layout.unitFor(side, 0, 0, 148), Layout.PANEL_MIN_UNIT);
+    assert.equal(Layout.unitFor(side, 708, 976, 5000), Layout.PANEL_MIN_UNIT);
   }
+});
+
+test('unitFor 的 extra 是被别的栏占去的高度（规则引导的面板）：格子按剩下的地方算', () => {
+  // 1080p：60 格的纵向窗口，面板占去 148 后放得下 50 格
+  assert.equal(Layout.unitFor('top', 708, 976), 60);
+  assert.equal(Layout.unitFor('top', 708, 976, 0), 60);
+  assert.equal(Layout.unitFor('top', 708, 976, 148), 50);
+  assert.equal(Layout.unitFor('right', 936, 748, 148), 47);
+  // 宽度本来就放不下更小的那一边不受面板影响
+  assert.equal(Layout.unitFor('top', 378, 976, 148), Layout.unitFor('top', 378, 976));
+  for (const side of Layout.SIDES) {
+    for (const [width, height] of [[400, 460], [555, 774], [708, 976], [936, 748], [1920, 1040], [360, 640]]) {
+      for (const extra of [84, 116, 148]) {
+        const unit = Layout.unitFor(side, width, height, extra);
+        const size = Layout.contentSize(side, unit);
+        const fits = size.width <= width && size.height + extra <= height;
+        // 面板占着一行时格子最小可以到 PANEL_MIN_UNIT：只有连它也放不下才让棋盘区域滚动
+        assert.ok(fits || unit === Layout.PANEL_MIN_UNIT, `${side} ${width}x${height} +${extra}: ${unit} 放不下`);
+        if (unit < Layout.MAX_UNIT && fits) {
+          const bigger = Layout.contentSize(side, unit + 1);
+          assert.ok(bigger.width > width || bigger.height + extra > height, `${side} ${width}x${height} +${extra}: ${unit + 1} 也能放下`);
+        }
+      }
+    }
+  }
+  // 桌面版最小的窗口加上矮窗口里的面板（88）：24 格放不下，格子缩到放得下为止，棋盘不出滚动条
+  assert.ok(Layout.unitFor('top', 400, 460, 88) < Layout.MIN_UNIT);
+  for (const side of Layout.SIDES) {
+    const unit = Layout.unitFor(side, 400, 460, 88);
+    const size = Layout.contentSize(side, unit);
+    assert.ok(size.width <= 400 && size.height + 88 <= 460, `${side} 400x460 +88: ${unit} 格放不下`);
+    assert.ok(unit >= Layout.PANEL_MIN_UNIT);
+  }
+  // 没有面板时最小仍是 24（放不下就由棋盘区域滚动）
+  assert.equal(Layout.unitFor('right', 360, 640), Layout.MIN_UNIT);
+  // 手机竖屏：面板不占宽度，格子由高度决定
+  assert.equal(Layout.unitFor('top', 360, 640, 148), 29);
 });
 
 test('换边前后格子大小不变', () => {

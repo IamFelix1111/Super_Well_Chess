@@ -1,11 +1,11 @@
 const { app, BrowserWindow, Menu, nativeTheme, screen } = require('electron');
 const path = require('node:path');
+const I18n = require('../src/i18n.js');
 const { defaultSize } = require('../src/layout.js');
 const { registerIpc } = require('./ipc.js');
 const { fitContent, centerWindow } = require('./window.js');
 
 const MIN_WINDOW = { minWidth: 400, minHeight: 460 };
-const WINDOW_TITLE = '超级井字棋';
 
 let mainWindow = null;
 let ipc = null;
@@ -18,13 +18,15 @@ function createMainWindow() {
   const settings = ipc.getSettings();
   const workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const initial = defaultSize(settings.side, workArea);
+  // 页面加载后标题会跟着界面语言再设一次；这里是打开窗口那一刻的标题：选了语言就用它，否则跟随系统
+  const language = I18n.resolve(settings.lang, [app.getLocale()]);
   const win = new BrowserWindow({
     ...initial,
     ...MIN_WINDOW,
     useContentSize: true,
     show: false,
     autoHideMenuBar: true,
-    title: WINDOW_TITLE,
+    title: I18n.t(language, 'name'),
     // 开发模式下启动时，窗口用的是 Electron 自带的图标，换成游戏自己的
     icon: path.join(__dirname, '..', 'src', 'icon-512.png'),
     backgroundColor: settings.theme === 'light' ? '#ffffff' : '#000000',
