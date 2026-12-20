@@ -37,6 +37,7 @@
 - **工具栏**：重新开始（`N`）、旋转（`R`，切换终极宫格与信息区的位置：上 → 右 → 下 → 左）、主题（`T`，深色 / 浅色）、语言菜单、对局方式菜单。
 - **人机对弈**：在对局方式菜单里选“电脑执蓝”或“电脑执红”，棋力有入门、普通、较强三档；也可以两个人下（默认）。规则完全一样：强制落子照常自动落下，终局阶段双方照常在终极宫格里落子。轮到电脑时信息区显示“思考中”，这时你不能落子；对局中途可以随时换对局方式或棋力。
 - **规则引导**：第一次打开时自动开始，带着你下完一整局，边下边讲规则；点在不该落子的地方会说明原因，这一局没遇到的情况最后用摆好的局面补上。看过一次（中途点“退出引导”也算）之后不再自动开始，之后可以随时从对局结果下方的「规则引导」再引导一遍。
+- **回顾棋局**：对局结束后，结果下方有「回顾棋局」和「规则引导」两个小按钮。点「回顾棋局」可以一步一步重看这一局：一次自己选的着连同它引起的连锁反应是一步，翻到哪一步，棋盘上就是那一步之后的局面，这一步自己选的着是双环、它的连锁反应铺琥珀色底色；回顾栏上有「‹ 上一手」「下一手 ›」「回到结局」，键盘 ← → 翻看，Home / End 到开头、结尾，Esc 回到结局。下完的一局不删除，下次打开还是终局，可以接着回顾。
 - **接着下**：没下完的一局会自动保存，下次打开接着下。
 - **多语言**：界面有 11 种语言（德语、英语、西班牙语、法语、意大利语、日语、韩语、葡萄牙语、俄语、简体中文、繁體中文），默认跟随浏览器（桌面版跟随系统）的语言，可在工具栏的语言菜单里切换，选择会被记住。
 
@@ -47,6 +48,7 @@
 | 绿色框 | 当前允许落子的宫格，画在宫格外侧、贴着宫格边框。可以下任意宫格时框住整个 9×9 棋盘，终极阶段框住终极宫格；开局第一手之前和对局结束后不显示 |
 | 红色 / 蓝色边框 | 这个宫格已是该方的优势宫格；边框压在宫格边框上 |
 | 红圈 / 蓝圈 | 已落下的子；同色三连处画一条粗线 |
+| 里外两圈的红环 / 蓝环 | 最近一手自己选的着（不是自动落下的强制落子，电脑下的也算）；它和它引起的连锁反应所在的格子铺琥珀色底色 |
 | 半透明的圈、线、边框 | 悬停预览（见上文） |
 | 闪烁的棋子 | 即将自动落下的那一手 |
 | 琥珀色的底色与粗框 | 规则引导指出的宫格与格子 |
@@ -96,14 +98,14 @@ npm test
 | 路径 | 归属 | 内容 |
 | --- | --- | --- |
 | `src/game.js` | 规则 | 局面分析、合法性、计分、推演（纯逻辑，不依赖界面） |
-| `src/chain.js` | 界面 | 狭义连锁反应：一手落子之后一连串的强制落子 |
+| `src/chain.js` | 界面 | 狭义连锁反应：一手落子之后一连串的强制落子；把一局分成每一步，认出最近一手自己选的着 |
 | `src/layout.js` | 界面 | 棋盘尺寸与窗口布局的计算 |
-| `src/render.js` | 界面 | 把局面整理成要绘制的图形（棋子、连线、边框、绿框、预览、引导的高亮） |
+| `src/render.js` | 界面 | 把局面整理成要绘制的图形（棋子、连线、边框、绿框、预览、最近这一手的标记、引导的高亮） |
 | `src/i18n.js` | 界面 | 界面文字的 11 种语言版本，以及按浏览器语言挑选语言、取文字的函数 |
 | `src/tutorial.js` | 界面 | 规则引导的逻辑：讲哪些情况、摆好的局面、引导的进度与保存（纯逻辑，不碰页面） |
 | `src/ai.js` | 电脑 | 人机对弈：三档棋力，往前推演选下一手，残局算到底（纯逻辑，不依赖界面） |
 | `src/settings.js` | 界面 | 设置的校验：有哪几项、默认值是什么、哪些值算对、不对的回落成什么；桌面版与网页版共用这一份（纯逻辑，不碰页面） |
-| `src/app.js` | 界面 | 页面逻辑：canvas 绘制、落子、悬停预览、闪烁与自动落子、设置、规则引导与人机对弈的接线 |
+| `src/app.js` | 界面 | 页面逻辑：canvas 绘制、落子、悬停预览、闪烁与自动落子、设置、规则引导、人机对弈与回顾棋局的接线 |
 | `src/index.html`、`styles.css`、图标、`manifest.*.webmanifest` | 界面 | 页面、样式与网页应用清单（每种界面语言一份） |
 | `electron/` | 界面 | 桌面版外壳：窗口、设置文件（含没下完的一局与引导的进度）、重新开始的确认框 |
 | `tools/find-positions.js` | — | 给规则引导搜索摆好的局面（开发时用） |
@@ -141,9 +143,11 @@ The rules and the interface are kept apart, in the code as well as in the docume
 - When only one legal move is left, the piece blinks three times and is placed automatically, together with whatever it creates. A sequence of such forced moves is a **chain reaction**; click anywhere to finish it at once (that click does not count as a move).
 - Hovering over a legal cell previews the whole chain reaction — pieces, lines, block borders and ultimate pieces — at reduced opacity.
 - The green frame marks the block you may play in (the whole 9×9 board when any block is allowed); a red or blue border marks an advantage block.
+- The last move a player chose — a forced move placed automatically does not count — is drawn as a double ring (one ring inside the other); its cell and the cells of the chain reaction it caused have an amber tint. All the other pieces are single hollow rings.
 - Toolbar: new game (`N`), rotate (`R`, moves the ultimate block and the info panel: top → right → bottom → left), theme (`T`), language menu, game mode menu.
 - **Against the computer**: in the game mode menu choose “Computer plays Blue” or “Computer plays Red”, with three levels of strength (Easy, Normal, Hard); by default two people play. The rules are exactly the same: forced moves still drop in by themselves, and in the final phase both sides play in the ultimate block as usual. While the computer is thinking the info panel says so and you cannot move; you can change the mode or the level at any point in a game.
 - **Rules tutorial**: it starts by itself the first time you open the game and walks you through a whole game, explaining each rule as it comes up and saying why a click was not allowed. Situations that game does not produce are shown afterwards from prepared positions. Once you have seen it (clicking “Exit tutorial” midway counts), it no longer starts by itself; the small “Rules tutorial” button under the result starts it again.
+- **Reviewing a game**: after a game is over, two small buttons sit under the result: “Review game” and “Rules tutorial”. “Review game” steps through the game: one step is one move a player chose together with the chain reaction it caused; at each step the board shows the position after that step, with that move drawn as a double ring and its chain reaction tinted amber. The review bar has “‹ Previous”, “Next ›” and “Back to the end”; the arrow keys step, Home / End jump to the start or the end, and Esc returns to the end. A finished game is not deleted: the next time you open the game it is still there, and you can review it again.
 - **Unfinished games are saved**: the next time you open the game, you continue where you left off.
 - The interface speaks 11 languages (German, English, Spanish, French, Italian, Japanese, Korean, Portuguese, Russian, Simplified Chinese, Traditional Chinese). It follows your browser's preferred languages — the system language in the desktop version — until you pick a language from the toolbar; the choice is remembered. In English the info panel shows `Red: 00` / `Blue: 05` for the scores, `Red to move` / `Blue to move`, and `Red wins` / `Blue wins` / `Draw` as the result.
 

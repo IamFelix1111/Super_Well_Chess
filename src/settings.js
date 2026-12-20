@@ -19,6 +19,8 @@
   const COMPUTERS = ['none', 'red', 'blue'];
   // 电脑的棋力：ai.js 里的档位
   const isLevel = (value) => Object.keys(AI.LEVELS).includes(value);
+  // 回顾棋局翻到第几步：null 是不在回顾；0 是刚开始回顾（还没落子的空棋盘），其余是步数
+  const isStep = (value) => value === null || (Number.isInteger(value) && value >= 0);
   const DEFAULT_SETTINGS = Object.freeze({
     theme: 'dark',
     side: 'top',
@@ -26,8 +28,10 @@
     // 人机对弈：电脑执哪一方（red、blue）；none 是双人对弈
     computer: 'none',
     level: AI.DEFAULT_LEVEL,
-    // 没下完的一局：按落子先后记下每颗子的位置；没有就是 null
+    // 上一局：按落子先后记下每颗子的位置；没有就是 null。没下完的留着接着下，下完的留着回顾
     game: null,
+    // 回顾棋局翻到第几步（见 isStep）
+    review: null,
     // 引导的进度：看过没有、讲过的每种情况的版本、探索到一半的那一局
     tutorial: Object.freeze({ seen: false, topics: Object.freeze({}), explore: null }),
   });
@@ -36,7 +40,7 @@
     return typeof value === 'object' && value !== null && !Array.isArray(value);
   }
 
-  /** 丢弃未知字段，非法值回落到默认值；没下完的一局与引导的进度由 tutorial.js 辨认 */
+  /** 丢弃未知字段，非法值回落到默认值；一局的着法与引导的进度由 tutorial.js 辨认 */
   function normalizeSettings(input) {
     const source = isPlainObject(input) ? input : {};
     return {
@@ -46,6 +50,7 @@
       computer: COMPUTERS.includes(source.computer) ? source.computer : DEFAULT_SETTINGS.computer,
       level: isLevel(source.level) ? source.level : DEFAULT_SETTINGS.level,
       game: Tutorial.cleanGame(source.game),
+      review: isStep(source.review) ? source.review : DEFAULT_SETTINGS.review,
       tutorial: Tutorial.cleanTutorial(source.tutorial),
     };
   }
@@ -55,6 +60,7 @@
     isLang,
     COMPUTERS,
     isLevel,
+    isStep,
     DEFAULT_SETTINGS,
     isPlainObject,
     normalizeSettings,

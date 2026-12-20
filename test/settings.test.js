@@ -7,9 +7,9 @@ const vm = require('node:vm');
 const { THEMES, isLang, COMPUTERS, isLevel, DEFAULT_SETTINGS, normalizeSettings, readSettings, writeSettings } = require('../electron/settings.js');
 const { LEVELS, DEFAULT_LEVEL } = require('../src/ai.js');
 
-// 设置的三个基本项，以及“没有没下完的一局、没看过引导”时的另外两项
+// 设置的三个基本项，以及“没有下过的一局、不在回顾、没看过引导”时的另外三项
 const basics = { theme: 'dark', side: 'top', lang: 'auto' };
-const fresh = { game: null, tutorial: { seen: false, topics: {}, explore: null } };
+const fresh = { game: null, review: null, tutorial: { seen: false, topics: {}, explore: null } };
 // 人机对弈：默认双人对弈；档位留着上次选的
 const opponent = { computer: 'none', level: DEFAULT_LEVEL };
 
@@ -66,10 +66,27 @@ test('人机对弈：电脑执红、执蓝，或者不参战（双人对弈）�
   assert.equal(normalizeSettings({ level: 'insane' }).level, DEFAULT_LEVEL);
 });
 
-test('没下完的一局：只记每颗子的位置，一串数字；不像的当作没有', () => {
+test('上一局：只记每颗子的位置，一串数字；不像的当作没有。下完的一局也这样记（留着回顾）', () => {
   assert.deepEqual(normalizeSettings({ game: [40, 4, 31] }).game, [40, 4, 31]);
   for (const game of ['40', [40, 4.5], [90], [-1], [], null, { moves: [40] }, [40, '4']]) {
     assert.equal(normalizeSettings({ game }).game, null, `${JSON.stringify(game)} is not a game`);
+  }
+});
+
+test('回顾棋局翻到第几步：null 是不在回顾，其余是不小于 0 的整数；不像的当作不在回顾', () => {
+  const { isStep } = require('../electron/settings.js');
+  assert.equal(isStep(null), true);
+  assert.equal(isStep(0), true);
+  assert.equal(isStep(3), true);
+  for (const step of [undefined, '2', 2.5, -1, [2], NaN]) {
+    assert.equal(isStep(step), false, `${JSON.stringify(step)} is not a step`);
+  }
+
+  // 0 是刚开始回顾（还没落子的空棋盘），和不在回顾（null）分得开
+  assert.deepEqual(normalizeSettings({ review: 0 }).review, 0);
+  assert.deepEqual(normalizeSettings({ review: 7 }).review, 7);
+  for (const step of ['2', 2.5, -1, [2], {}]) {
+    assert.equal(normalizeSettings({ review: step }).review, null, `${JSON.stringify(step)} is not a step`);
   }
 });
 
@@ -88,13 +105,13 @@ test('设置文件读写往返，写入时规范化并保留缩进', (t) => {
   const file = tempFile(t);
   assert.deepEqual(readSettings(file), DEFAULT_SETTINGS);
 
-  const saved = { theme: 'light', side: 'right', lang: 'ja', computer: 'blue', level: 'hard', game: [40, 4], tutorial: { seen: true, topics: { free: 1 } }, junk: true };
-  const written = { theme: 'light', side: 'right', lang: 'ja', computer: 'blue', level: 'hard', game: [40, 4], tutorial: { seen: true, topics: { free: 1 }, explore: null } };
+  const saved = { theme: 'light', side: 'right', lang: 'ja', computer: 'blue', level: 'hard', game: [40, 4], review: 5, tutorial: { seen: true, topics: { free: 1 } }, junk: true };
+  const written = { theme: 'light', side: 'right', lang: 'ja', computer: 'blue', level: 'hard', game: [40, 4], review: 5, tutorial: { seen: true, topics: { free: 1 }, explore: null } };
   assert.deepEqual(writeSettings(file, saved), written);
   assert.deepEqual(readSettings(file), written);
   assert.equal(
     fs.readFileSync(file, 'utf8'),
-    '{\n  "theme": "light",\n  "side": "right",\n  "lang": "ja",\n  "computer": "blue",\n  "level": "hard",\n  "game": [\n    40,\n    4\n  ],\n  "tutorial": {\n    "seen": true,\n    "topics": {\n      "free": 1\n    },\n    "explore": null\n  }\n}\n',
+    '{\n  "theme": "light",\n  "side": "right",\n  "lang": "ja",\n  "computer": "blue",\n  "level": "hard",\n  "game": [\n    40,\n    4\n  ],\n  "review": 5,\n  "tutorial": {\n    "seen": true,\n    "topics": {\n      "free": 1\n    },\n    "explore": null\n  }\n}\n',
   );
 });
 
@@ -129,7 +146,7 @@ test('桌面版的主进程与网页版用的是同一份校验（src/settings.j
   assert.equal(isLevel, shared.isLevel);
 
   // 浏览器本地存着的一串：语言跟随系统，其余各不相同，读出来一项不丢
-  const stored = { theme: 'light', side: 'right', lang: 'auto', computer: 'blue', level: 'hard', game: [40, 4], tutorial: { seen: true, topics: { free: 1 }, explore: [2, 26] } };
+  const stored = { theme: 'light', side: 'right', lang: 'auto', computer: 'blue', level: 'hard', game: [40, 4], review: 2, tutorial: { seen: true, topics: { free: 1 }, explore: [2, 26] } };
   assert.deepEqual(shared.normalizeSettings(JSON.parse(JSON.stringify(stored))), stored);
   assert.equal(shared.normalizeSettings({ lang: 'auto' }).lang, 'auto');
 
@@ -155,7 +172,7 @@ test('浏览器里按页面的顺序加载后，window.SuperWellSettings 与 Nod
   for (const name of order) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', name), 'utf8'), context, { filename: name });
   }
-  const input = { theme: 'light', side: 'right', lang: 'auto', computer: 'red', level: 'easy', game: [40], extra: 1 };
+  const input = { theme: 'light', side: 'right', lang: 'auto', computer: 'red', level: 'easy', game: [40], review: 0, extra: 1 };
   const page = JSON.parse(JSON.stringify(context.SuperWellSettings.normalizeSettings(input)));
   assert.deepEqual(page, normalizeSettings(input));
   assert.equal(page.lang, 'auto');

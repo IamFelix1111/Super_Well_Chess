@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const Game = require('../src/game.js');
 const Chain = require('../src/chain.js');
 const Render = require('../src/render.js');
@@ -309,6 +311,71 @@ test('draw：棋子是环，连线贯通一行或一列，颜色与透明度按�
     [29, 29, 15], [79, 29, 15], [129, 29, 15], [29, 79, 15], [79, 79, 15],
   ]);
   assert.equal(ultimate.rules().length, 8);
+});
+
+test('最近一手自己选的着画成双环，它和它引起的连锁反应落子的格子铺琥珀色底色；预览与闪烁的棋子照旧', () => {
+  const doubles = (scene) => scene.rings.filter((ring) => ring.double).map((ring) => `${ring.block}.${ring.index} ${ring.side} ${ring.alpha}`);
+  const round = (value) => Math.round(value * 100) / 100;
+  // 第 0 宫有 9 个子、第 4 宫有 5 个子。最近一手自己选的着是第 40 格（第 4 宫正中），它引起了连锁：第 3 格是强制落子
+  const info = Game.analyze(boardWith([NO_LINES, null, null, null, NO_LINES.slice(0, 5)], 40));
+  const play = { move: 40, chain: [40, 3] };
+  const scene = Render.scene(info, [], null, play);
+  assert.deepEqual(doubles(scene), [`4.4 ${NO_LINES[4]} 1`]);
+  assert.deepEqual(scene.tint, [40, 3]);
+  assert.notEqual(scene.tint, play.chain, '副本：之后改动传进来的对象不影响要画的图形');
+  // 没有谁下过子：没有双环，也没有底色
+  assert.deepEqual(Render.scene(info, []).tint, []);
+  assert.deepEqual(doubles(Render.scene(info, [])), []);
+  assert.deepEqual(Render.scene(Game.analyze(Game.createGame()), [], null, null).tint, []);
+
+  // 强制落子正闪烁着（亮的那一拍）：它还没落下，不画双环；双环仍在自己选的那一着上
+  const pending = boardWith([RED_WINNING_DROP], 0);
+  const waiting = Game.analyze(pending);
+  assert.deepEqual(waiting.legal, [2]);
+  const [move] = Chain.chain(pending, 2);
+  assert.deepEqual(doubles(Render.scene(waiting, [{ move, alpha: 1 }], null, { move: 0, chain: [0] })), ['0.0 1 1']);
+
+  // draw：双环是在环里面再画一圈；底色铺满那几格，盖在棋子、边框之上
+  const washes = (painter) => painter.of('fillRect').map((call) => [call.args, call.style, round(call.alpha)]);
+  const board = fakeContext(1072, 308);
+  Render.draw(board.ctx, scene, BOARD_VIEW, { ...COLORS, guide: '#guide' });
+  // 第 4 宫左上角在 (194, 194)：第 40 格在 (244, 244)；第 0 宫左上角在 (4, 4)：第 3 格在 (4, 54)
+  // 宫格按顺序画，所以第 0 宫的在前
+  assert.deepEqual(washes(board), [[[4, 54, 50, 50], '#guide', Render.GUIDE_OPACITY], [[244, 244, 50, 50], '#guide', Render.GUIDE_OPACITY]]);
+  // 第 40 格的中心 (269, 269)：外环半径 15，里环半径 Render.INNER
+  const at = board.rings().filter((call) => call.path[0][1] === 269 && call.path[0][2] === 269);
+  assert.deepEqual(at.map((call) => [call.path[0][3], call.style, call.width, call.alpha]), [
+    [15, COLORS[NO_LINES[4]], 2, 1], [Render.INNER, COLORS[NO_LINES[4]], 2, 1],
+  ]);
+  // 底色之后不留半透明
+  assert.equal(board.calls[board.calls.length - 1].alpha, 1);
+
+  // 终极阶段：双环与底色画在终极宫格的那块画布上
+  const ultimate = Game.analyze(boardWith([
+    ...new Array(9).fill(NO_LINES), [RED, BLUE, RED, BLUE, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY],
+  ], 83));
+  const ultimatePainter = fakeContext(308, 308);
+  Render.draw(ultimatePainter.ctx, Render.scene(ultimate, [], null, { move: 83, chain: [83, 85] }), ULTIMATE_VIEW, { ...COLORS, guide: '#guide' });
+  // 第 83 格是终极宫格的第 2 格（左上角在 (4, 4)）：(104, 4)；第 85 格是它的第 4 格：(54, 54)
+  assert.deepEqual(washes(ultimatePainter), [[[104, 4, 50, 50], '#guide', Render.GUIDE_OPACITY], [[54, 54, 50, 50], '#guide', Render.GUIDE_OPACITY]]);
+  // 第 83 格的中心 (129, 29)
+  assert.deepEqual(ultimatePainter.rings().filter((call) => call.path[0][1] === 129 && call.path[0][2] === 29).map((call) => call.path[0][3]), [15, Render.INNER]);
+
+  // 没有最近这一手：不多画任何一笔
+  const plain = fakeContext(1072, 308);
+  Render.draw(plain.ctx, Render.scene(info, []), BOARD_VIEW, { ...COLORS, guide: '#guide' });
+  assert.deepEqual(washes(plain), []);
+  assert.equal(plain.rings().length, 14);
+  assert.equal(board.rings().length, 15);
+
+  // 页面把最近一手自己选的着交给 scene：它由这一局到此刻为止的每一手算出来，摆出来的局面要等玩家动手之后
+  const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
+  // 正则里括号是普通字符：只认这段原文
+  assert.ok(app.includes('Render.scene(view, marks(), panel, lastPlay())'), 'app.js does not pass lastPlay() to scene');
+  assert.ok(app.includes('history.length > historyBase ? Chain.lastPlay(history) : null'), 'app.js does not compute the last play from the history');
+  for (const call of ['put(pos);', 'freshBoard();', 'history = settings.game.slice();', 'history = prepared.slice();', 'historyBase = history.length;']) {
+    assert.ok(app.includes(call), `app.js does not say “${call}” any more`);
+  }
 });
 
 test('draw：优势边框压在宫格边框上，画在绿框之后；绿框在宫格外侧，内侧贴着宫格边框', () => {

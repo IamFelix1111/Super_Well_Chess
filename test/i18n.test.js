@@ -144,7 +144,17 @@ test('页面里的静态文字是英语的译文（脚本没跑起来时的兜�
   assert.ok(html.includes(`aria-label="${english['board-label']}"></canvas>`));
   // 规则引导：面板的标题、结果下方的按钮；tutorial.js 排在 app.js 前面
   assert.ok(html.includes(`<h2 class="tutorial-title" id="tutorial-title">${english['tu-title']}</h2>`));
-  assert.ok(html.includes(`<button id="btn-tutorial" class="tutorial-link" type="button" hidden>${english['tu-title']}</button>`));
+  // 对局结束后结果下方的两个小按钮：回顾棋局、再引导一遍
+  assert.ok(html.includes(`<button id="btn-review" class="result-link" type="button" hidden>${english['review-title']}</button>`));
+  assert.ok(html.includes(`<button id="btn-tutorial" class="result-link" type="button" hidden>${english['tu-title']}</button>`));
+  // 回顾棋局的一栏：默认不显示
+  assert.ok(html.includes(`<aside id="review" class="review" aria-label="${english['review-title']}" hidden>`));
+  assert.ok(html.includes(`<span class="review-title" id="review-title">${english['review-title']}</span>`));
+  assert.ok(html.includes(`<button id="review-prev" type="button" class="button">&lsaquo; Previous</button>`));
+  assert.ok(html.includes(`<button id="review-next" type="button" class="button">Next &rsaquo;</button>`));
+  assert.ok(html.includes(`<button id="review-exit" type="button" class="button">${english['review-exit']}</button>`));
+  assert.equal(english['review-prev'], '‹ Previous');
+  assert.equal(english['review-next'], 'Next ›');
   assert.ok(html.indexOf('src="i18n.js"') < html.indexOf('src="tutorial.js"'));
   assert.ok(html.indexOf('src="tutorial.js"') < html.indexOf('src="app.js"'));
   // 对局方式的菜单（app.js 用它改电脑执哪一方、棋力）：面上的文字、提示、各个选项；ai.js 排在 app.js 前面

@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 // 设置里有哪几项、哪些值算对：与网页版共用一份
-const { THEMES, isLang, COMPUTERS, isLevel, DEFAULT_SETTINGS, isPlainObject, normalizeSettings } = require('../src/settings.js');
+const { THEMES, isLang, COMPUTERS, isLevel, isStep, DEFAULT_SETTINGS, isPlainObject, normalizeSettings } = require('../src/settings.js');
 
 function readSettings(file) {
   try {
@@ -18,4 +18,4 @@ function writeSettings(file, settings) {
   return normalized;
 }
 
-module.exports = { THEMES, isLang, COMPUTERS, isLevel, DEFAULT_SETTINGS, isPlainObject, normalizeSettings, readSettings, writeSettings };
+module.exports = { THEMES, isLang, COMPUTERS, isLevel, isStep, DEFAULT_SETTINGS, isPlainObject, normalizeSettings, readSettings, writeSettings };

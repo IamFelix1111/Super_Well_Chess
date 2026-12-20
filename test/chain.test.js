@@ -153,3 +153,41 @@ test('随机对局中，连锁的每一手都是当时唯一的合法位置，�
     }
   }
 });
+
+test('最近一手自己选的着和它引起的连锁反应：只凭一局按先后排的位置就分得出来', () => {
+  assert.equal(Chain.lastPlay([]), null);
+  // 第一手哪里都能下，是自己选的；之后没有强制落子
+  assert.deepEqual(Chain.lastPlay([40]), { move: 40, chain: [40] });
+  // 着法不合法时到此为止
+  assert.deepEqual(Chain.lastPlay([40, 0]), { move: 40, chain: [40] });
+
+  // 随机对局的每一步之后：落子前只剩一个合法位置的是强制落子，其余是自己选的。
+  // 最近一手自己选的着之后落下的，是 chain() 给出的那一串的前面几手（随机对局一手一手地下，连锁可能还没走完）
+  let withChain = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const random = mulberry32(seed);
+    const state = Game.createGame();
+    const played = [];
+    const forced = [];
+    let info = Game.analyze(state);
+    while (!info.gameOver) {
+      forced.push(info.legal.length === 1);
+      const pos = info.legal[Math.floor(random() * info.legal.length)];
+      played.push(pos);
+      Game.place(state, pos);
+      info = Game.analyze(state);
+
+      let start = played.length - 1;
+      while (start > 0 && forced[start]) start -= 1;
+      const chain = played.slice(start);
+      assert.deepEqual(Chain.lastPlay(played), { move: played[start], chain }, `seed ${seed}: 第 ${played.length} 手之后`);
+      if (chain.length > 1) {
+        withChain += 1;
+        const before = Game.createGame();
+        for (const earlier of played.slice(0, start)) Game.place(before, earlier);
+        assert.deepEqual(Chain.chain(before, played[start]).map((move) => move.pos).slice(0, chain.length), chain, `seed ${seed}: 与 chain() 不一致`);
+      }
+    }
+  }
+  assert.ok(withChain > 100, `these games contain chains (${withChain})`);
+});

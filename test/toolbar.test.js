@@ -57,7 +57,7 @@ test('电脑的“思考中”不在格里再折行，并且每种语言都恰�
   const app = read('app.js');
   assert.match(css, /#turn \{[^}]*white-space: pre-line;/);
   assert.match(css, /#turn\.thinking \{\s*white-space: pre;/);
-  assert.match(app, /turnEl\.classList\.toggle\('thinking', !view\.gameOver && thinking\);/);
+  assert.match(app, /turnEl\.classList\.toggle\('thinking', !review && !shown\.gameOver && thinking\);/);
   const { MESSAGES } = require('../src/i18n.js');
   for (const [code, table] of Object.entries(MESSAGES)) {
     for (const key of ['thinking-red', 'thinking-blue']) {

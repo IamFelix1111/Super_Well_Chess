@@ -60,6 +60,15 @@
     </div>
   </aside>
 
+  <!-- 回顾棋局的一栏：对局结束后点了“回顾棋局”才显示，同引导面板一样在工具栏下方、棋盘上方占一行；放不下时折行（文字由脚本填入） -->
+  <aside id="review" class="review" aria-label="Review game" hidden>
+    <span class="review-title" id="review-title">Review game</span>
+    <button id="review-prev" type="button" class="button">&lsaquo; Previous</button>
+    <span class="review-step" id="review-step">Move 0 of 0</span>
+    <button id="review-next" type="button" class="button">Next &rsaquo;</button>
+    <button id="review-exit" type="button" class="button">Back to the end</button>
+  </aside>
+
   <main id="board-area">
     <div class="stage" id="stage">
       <section class="info info-score" id="score-panel" aria-label="Score">
@@ -70,7 +79,10 @@
       <section class="info info-turn">
         <span id="turn">Red
 to move</span>
-        <button id="btn-tutorial" class="tutorial-link" type="button" hidden>Rules tutorial</button>
+        <div class="result-links">
+          <button id="btn-review" class="result-link" type="button" hidden>Review game</button>
+          <button id="btn-tutorial" class="result-link" type="button" hidden>Rules tutorial</button>
+        </div>
       </section>
       <div class="block-slot" id="board"><canvas role="img" aria-label="Board"></canvas></div>
     </div>

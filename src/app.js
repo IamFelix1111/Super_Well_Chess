@@ -59,6 +59,13 @@
   const tutorialTitleEl = document.getElementById('tutorial-title');
   const tutorialBodyEl = document.getElementById('tutorial-body');
   const tutorialActionsEl = document.getElementById('tutorial-actions');
+  const btnReview = document.getElementById('btn-review');
+  const reviewEl = document.getElementById('review');
+  const reviewTitleEl = document.getElementById('review-title');
+  const reviewStepEl = document.getElementById('review-step');
+  const btnReviewPrev = document.getElementById('review-prev');
+  const btnReviewNext = document.getElementById('review-next');
+  const btnReviewExit = document.getElementById('review-exit');
   const themeColorEl = document.querySelector('meta[name="theme-color"]');
   const descriptionEl = document.querySelector('meta[name="description"]');
   const manifestEl = document.querySelector('link[rel="manifest"]');
@@ -72,8 +79,19 @@
   let state = Game.createGame();
   // 最近一次渲染时的局面，绘制以它为准
   let view = Game.analyze(state);
-  // 这一局按落子先后记下的位置（含自动落下的强制落子）：没下完就关掉时存进设置，下次接着下
+  // 这一局按落子先后记下的位置（含自动落下的强制落子）：存进设置，下次打开接着下；下完的也留着，用来回顾
   let moves = [];
+  // 棋盘是怎么走到现在的：每一手的位置，按先后排，自动落下的强制落子、摆好的局面里的着法也在内。
+  // 最近一手自己选的着和它引起的连锁反应从它算出来（见 chain.js 的 lastPlay）。
+  // 前 historyBase 手是摆出来的，不算谁刚下的：引导里摆好的局面，玩家动手之后才标。
+  let history = [];
+  let historyBase = 0;
+  // 上一次算出的 lastPlay：落一子才算一次，画每一帧时不重算
+  let played = { list: null, length: -1, value: null };
+  // 回顾棋局：对局结束后一步一步地看这一局。null 是不在回顾，棋盘上是终局；
+  // 否则 { step, total, info, play }：翻到第 step 步（0 是还没落子的空棋盘），一共 total 步。
+  // 棋盘上显示的是那一步下完后的局面（info），那一步自己选的着画成双环、连同它的连锁反应铺琥珀色底色（play）
+  let review = null;
   let settings = { ...DEFAULT_SETTINGS };
   // 界面语言（i18n.js 里的语言代码），每次应用设置时由设置里的 lang 得出
   let lang = I18n.DEFAULT;
@@ -135,6 +153,25 @@
   function put(pos) {
     Game.place(state, pos);
     moves.push(pos);
+    history.push(pos);
+  }
+
+  /** 从空的一局开始 */
+  function freshBoard() {
+    state = Game.createGame();
+    moves = [];
+    history = [];
+    historyBase = 0;
+    // 回顾的是刚下完的那一局：换了局面就不回顾了
+    closeReview();
+  }
+
+  /** 最近一手自己选的着和它引起的连锁反应落在哪几格（chain.js 的 lastPlay）；还没有谁下过子时为 null */
+  function lastPlay() {
+    if (played.list !== history || played.length !== history.length) {
+      played = { list: history, length: history.length, value: history.length > historyBase ? Chain.lastPlay(history) : null };
+    }
+    return played.value;
   }
 
   /** 当前盖在局面上的标记：悬停的连锁反应半透明显示，正在闪烁的强制落子按亮灭显示 */
@@ -153,8 +190,11 @@
   function paint() {
     // 像素密度可能变了而画布的 CSS 尺寸没变（窗口挪到缩放比例不同的屏幕上），每次绘制前都核对像素数
     for (const surface of surfaces) fit(surface);
-    // 规则引导进行时，面板要指出的格子与宫格高亮
-    const scene = Render.scene(view, marks(), panel);
+    // 规则引导进行时，面板要指出的格子与宫格高亮；最近一手自己选的着画成双环，它和它引起的连锁反应铺琥珀色底色。
+    // 回顾棋局时画面是翻到的那一步，标记也是那一步的
+    const scene = review
+      ? Render.scene(review.info, marks(), null, review.play)
+      : Render.scene(view, marks(), panel, lastPlay());
     // 颜色随主题定义在样式表里
     const style = getComputedStyle(root);
     const color = (name) => style.getPropertyValue(`--${name}`).trim();
@@ -422,30 +462,33 @@
     return { computer: side === 'red' || side === 'blue' ? side : 'none', level: AI.LEVELS[level] ? level : settings.level };
   }
 
-  /** 信息区的文字：双方得分，以及执子方、电脑的“思考中”或终局结果 */
+  /** 信息区的文字：双方得分，以及执子方、电脑的“思考中”或终局结果。回顾棋局时是翻到那一步时的得分与执子方 */
   function updateInfo() {
-    scoreRedEl.textContent = scoreText(view.redScore);
-    scoreBlueEl.textContent = scoreText(view.blueScore);
+    const shown = review ? review.info : view;
+    scoreRedEl.textContent = scoreText(shown.redScore);
+    scoreBlueEl.textContent = scoreText(shown.blueScore);
     // “思考中”的两行是文字自带的换行：这时不在格里再折行（样式表里 #turn.thinking），放不下就缩小字号
-    turnEl.classList.toggle('thinking', !view.gameOver && thinking);
+    turnEl.classList.toggle('thinking', !review && !shown.gameOver && thinking);
 
-    if (view.gameOver) {
-      turnEl.textContent = view.winner === Game.DRAW ? t('result-draw') : view.winner === Game.RED ? t('result-red') : t('result-blue');
-      turnEl.dataset.result = view.winner === Game.DRAW ? 'draw' : sideOf(view.winner);
+    if (shown.gameOver) {
+      turnEl.textContent = shown.winner === Game.DRAW ? t('result-draw') : shown.winner === Game.RED ? t('result-red') : t('result-blue');
+      turnEl.dataset.result = shown.winner === Game.DRAW ? 'draw' : sideOf(shown.winner);
       turnEl.classList.add('game-over');
-    } else if (thinking) {
+    } else if (!review && thinking) {
       // 轮到电脑：这一格显示它正在想，颜色还是它执的那一方
       turnEl.textContent = thinkingText(computerSide());
       turnEl.dataset.result = sideOf(view.turn);
       turnEl.classList.remove('game-over');
     } else {
-      const owner = sideOf(view.turn);
+      const owner = sideOf(shown.turn);
       turnEl.textContent = owner === 'red' ? t('turn-red') : t('turn-blue');
       turnEl.dataset.result = owner;
       turnEl.classList.remove('game-over');
     }
-    // 普通对局结束后，结果下面出现再引导一遍的小按钮（引导进行中不出现）
-    btnTutorial.hidden = Boolean(lesson) || !view.gameOver;
+    // 普通对局结束后，结果下面出现回顾棋局、再引导一遍的两个小按钮（引导进行中、回顾中不出现）
+    const away = Boolean(lesson) || Boolean(review) || !view.gameOver;
+    btnReview.hidden = away;
+    btnTutorial.hidden = away;
   }
 
   /**
@@ -470,18 +513,33 @@
     for (const element of scores) element.style.setProperty('--fit', String(scoreFit));
     turnEl.style.setProperty('--fit', String(measure(turnEl)));
     // 对局结束后结果下方的小按钮：文字比所在的那一格宽时同样缩小（最小缩到 0.8），再放不下就由样式折行
-    if (!btnTutorial.hidden) {
-      btnTutorial.style.setProperty('--fit', '');
-      btnTutorial.style.whiteSpace = 'pre';
-      btnTutorial.style.maxWidth = 'none';
-      const rect = btnTutorial.getBoundingClientRect();
-      const style = getComputedStyle(btnTutorial);
-      btnTutorial.style.whiteSpace = '';
-      btnTutorial.style.maxWidth = '';
+    for (const link of [btnReview, btnTutorial]) {
+      if (link.hidden) continue;
+      link.style.setProperty('--fit', '');
+      link.style.whiteSpace = 'pre';
+      link.style.maxWidth = 'none';
+      const rect = link.getBoundingClientRect();
+      const style = getComputedStyle(link);
+      link.style.whiteSpace = '';
+      link.style.maxWidth = '';
       const frame = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'].reduce((sum, name) => sum + parseFloat(style[name]), 0);
       const text = rect.width - frame;
-      const room = btnTutorial.parentElement.clientWidth + geometry.gap * FIT_SPILL - frame;
-      btnTutorial.style.setProperty('--fit', String(Math.max(0.8, Math.min(1, room / Math.max(text, 1)))));
+      const room = link.closest('.info').clientWidth + geometry.gap * FIT_SPILL - frame;
+      link.style.setProperty('--fit', String(Math.max(0.8, Math.min(1, room / Math.max(text, 1)))));
+    }
+    // 结果和两个小按钮竖着叠起来比所在的那一格高（小窗口里、文字长的语言）：把这一格里的文字和按钮一起按比例缩小。
+    // 量两遍：边框、内边距不随比例缩小，缩过之后可能还差一点
+    const cell = turnEl.parentElement;
+    cell.style.setProperty('--vfit', '');
+    if (!btnReview.hidden) {
+      const height = cell.getBoundingClientRect().height;
+      let fit = 1;
+      for (let pass = 0; pass < 2; pass++) {
+        const need = btnTutorial.getBoundingClientRect().bottom - turnEl.getBoundingClientRect().top;
+        if (need <= height + 0.5) break;
+        fit = Math.max(0.5, fit * height / need);
+        cell.style.setProperty('--vfit', String(fit));
+      }
     }
   }
 
@@ -567,8 +625,8 @@
   function layout() {
     // 工具栏占的高度不变，先定它收到哪一档
     fitToolbar();
-    // 引导面板占去的高度：棋盘按剩下的地方算格子大小
-    const extra = tutorialEl.hidden ? 0 : tutorialEl.offsetHeight;
+    // 引导面板、回顾栏占去的高度：棋盘按剩下的地方算格子大小
+    const extra = (tutorialEl.hidden ? 0 : tutorialEl.offsetHeight) + (reviewEl.hidden ? 0 : reviewEl.offsetHeight);
     // unitFor 接收窗口内容区尺寸（含工具栏），与主进程的计算口径一致
     const unit = Layout.unitFor(settings.side, root.clientWidth, root.clientHeight, extra);
     geometry = { unit, gap: Layout.spacing(unit).gap, margin: Render.MARGIN * unit / Render.CELL };
@@ -617,6 +675,16 @@
     surfaces[0].canvas.setAttribute('aria-label', t('board-label'));
     surfaces[1].canvas.setAttribute('aria-label', t('ultimate-label'));
     btnTutorial.textContent = t('tu-title');
+    // 回顾棋局的一栏：标题、步数、按钮；结果下方的“回顾棋局”小按钮
+    btnReview.textContent = t('review-title');
+    reviewTitleEl.textContent = t('review-title');
+    reviewEl.setAttribute('aria-label', t('review-title'));
+    btnReviewPrev.textContent = t('review-prev');
+    btnReviewNext.textContent = t('review-next');
+    btnReviewExit.textContent = t('review-exit');
+    // 键盘怎么翻，写在步数上（悬停时的提示）
+    reviewStepEl.title = t('review-keys');
+    updateReviewBar();
     // 引导的文字也是译文：面板整块重写
     if (lesson) updatePanel(true);
   }
@@ -685,15 +753,16 @@
   }
 
   /**
-   * 把没下完的一局和引导的进度记进设置：每落一手、每讲完一张卡片都会调用，
+   * 把这一局和引导的进度记进设置：每落一手、每讲完一张卡片、回顾时每翻一步都会调用，
    * 所以关掉页面或刷新都不丢（不必等到关窗口那一刻）。
-   * 普通对局只记这一局的着法（一串位置）；引导按阶段记，见 tutorial.js 的 record。
+   * 普通对局只记这一局的着法（一串位置）：下过的都记，没下完的留着接着下，下完的留着回顾，重新开始才换掉；
+   * 回顾棋局时另记翻到第几步。引导按阶段记，见 tutorial.js 的 record。
    * 引导进行中不动普通对局的记录：退出引导时回到那一局。
    */
   function persist() {
-    const unfinished = view.placed > 0 && !view.gameOver;
     const patch = {
-      game: lesson ? settings.game : unfinished ? moves.slice() : null,
+      game: lesson ? settings.game : view.placed > 0 ? moves.slice() : null,
+      review: review ? review.step : null,
       tutorial: Tutorial.record(lesson, settings.tutorial, moves),
     };
     settings = { ...settings, ...patch };
@@ -755,8 +824,7 @@
       }
     }
     cancelAuto();
-    state = Game.createGame();
-    moves = [];
+    freshBoard();
     render();
   }
 
@@ -783,14 +851,21 @@
     layout();
   }
 
-  /** 之前没下完的那一局：着法回放得出、也确实没下完就接着下，否则开新的一局 */
+  /**
+   * 之前的那一局：着法回放得出就摆回去——没下完的接着下，下完的（全部下满）显示出结果，可以回顾；
+   * 回放不出（着法不对）才开新的一局
+   */
   function restoreGame() {
     const board = settings.game ? Tutorial.replayMoves(settings.game) : null;
-    if (board && !Game.analyze(board).gameOver) {
+    if (board) {
       moves = settings.game.slice();
+      history = settings.game.slice();
+      historyBase = 0;
       return board;
     }
     moves = [];
+    history = [];
+    historyBase = 0;
     return Game.createGame();
   }
 
@@ -798,8 +873,7 @@
   function enterLesson(progress) {
     cancelAuto();
     lesson = progress;
-    state = Game.createGame();
-    moves = [];
+    freshBoard();
     showPanel();
     if (lesson.stage === 'supplement') return loadSupplement();
     render();
@@ -813,6 +887,8 @@
         state = board;
         // 这一局之前落下的子也算进 moves：之后再存时才是完整的一局
         moves = settings.tutorial.explore.slice();
+        history = moves.slice();
+        historyBase = 0;
       } else {
         // 记下的那一局已经不能接着下了（着法不对，或已经下完）：从头来
         lesson = Tutorial.start(null);
@@ -852,8 +928,7 @@
     if (lesson.brief) {
       state = restoreGame();
     } else {
-      state = Game.createGame();
-      moves = [];
+      freshBoard();
     }
     hidePanel();
     render();
@@ -893,8 +968,12 @@
   function loadSupplement() {
     cancelAuto();
     if (lesson.stage !== 'supplement') return refreshPanel();
-    state = Tutorial.replayMoves(Tutorial.position(lesson.supplement.list[lesson.supplement.index]).moves);
+    const prepared = Tutorial.position(lesson.supplement.list[lesson.supplement.index]).moves;
+    state = Tutorial.replayMoves(prepared);
     moves = [];
+    // 摆好的局面：它自己的着法也记进 history（玩家在这里落子后，连锁反应才算得准），但不算谁刚下的
+    history = prepared.slice();
+    historyBase = history.length;
     // 先记下摆好的局面的样子再渲染：渲染时的结算要拿它比较，才知道玩家动过手没有
     Tutorial.loaded(lesson, Game.analyze(state));
     render();
@@ -962,6 +1041,52 @@
     }
   }
 
+  /* ---------- 回顾棋局 ---------- */
+
+  /**
+   * 回顾棋局：翻到第 step 步；step 为 null 是回到结局、收起回顾栏。
+   * 一步是一次自己选的着连同它引起的连锁反应（chain.js 的 plays）。翻到哪一步，棋盘上就是那一步下完后的样子，
+   * 那一步自己选的着画成双环、连同它的连锁反应铺琥珀色底色；信息区的得分、执子方也是当时的。
+   * 第 0 步是还没落子的空棋盘。只有下完的一局才回顾；每翻一步都记进设置（见 persist）。
+   */
+  function reviewAt(step) {
+    if (step !== null) {
+      if (!view.gameOver) return;
+      const list = Chain.plays(history);
+      const n = Math.max(0, Math.min(list.length, step));
+      const shown = list.slice(0, n).reduce((count, play) => count + play.chain.length, 0);
+      const board = shown ? Tutorial.replayMoves(history.slice(0, shown)) : Game.createGame();
+      const opened = reviewEl.hidden;
+      review = { step: n, total: list.length, info: Game.analyze(board), play: n ? list[n - 1] : null };
+      reviewEl.hidden = false;
+      updateReviewBar();
+      // 回顾栏占去一行，棋盘按剩下的地方重新排
+      if (opened) layout();
+    } else {
+      if (!review) return;
+      review = null;
+      reviewEl.hidden = true;
+      layout();
+    }
+    render();
+  }
+
+  /** 回顾栏上的步数，以及翻到两头时不可用的按钮 */
+  function updateReviewBar() {
+    if (!review) return;
+    reviewStepEl.textContent = t('review-step', { n: review.step, total: review.total });
+    btnReviewPrev.disabled = review.step === 0;
+    btnReviewNext.disabled = review.step === review.total;
+  }
+
+  /** 换了一局（重新开始、进入引导）：不再回顾，回顾栏收起。之后由调用处重新渲染 */
+  function closeReview() {
+    if (!review) return;
+    review = null;
+    reviewEl.hidden = true;
+    layout();
+  }
+
   /**
    * 打开页面时进入哪一种：
    * 第一次打开（或从介绍页的链接来）自动开始引导；看过引导的人遇到规则说明更新，只补讲更新过的几种；
@@ -983,8 +1108,11 @@
     if (linked || !saved.seen) return enterLesson(Tutorial.start(saved.explore));
     const outdated = Tutorial.outdated(saved);
     if (outdated.length) return enterLesson(Tutorial.startSupplement(outdated, 'tu-updated'));
+    // 上次回顾到哪里：记在设置里，摆回那一局之后接着回顾（只对下完的一局有效）
+    const resumed = settings.review;
     state = restoreGame();
     render();
+    if (resumed !== null) reviewAt(resumed);
     // 记下的那一局已经不能用了：把它清掉
     if (settings.game && moves.length === 0) persist();
   }
@@ -996,6 +1124,19 @@
     // 在语言菜单里敲字母是在选语言，不是快捷键
     const tag = event.target instanceof Element ? event.target.tagName : '';
     if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (review) {
+      // 回顾棋局：左右方向键一步一步翻，Home / End 到开头、结尾，Esc 回到结局
+      const step = { ArrowLeft: review.step - 1, ArrowRight: review.step + 1, Home: 0, End: review.total }[event.key];
+      if (step !== undefined) {
+        event.preventDefault();
+        return reviewAt(step);
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        return reviewAt(null);
+      }
+    }
 
     switch (event.key.toLowerCase()) {
       case 'n': newGame(); break;
@@ -1011,8 +1152,8 @@
     if (auto || busy || skipClick || thinking) return;
     const pos = cellAt(event);
     if (lesson) return playInLesson(pos);
-    if (Game.place(state, pos)) {
-      moves.push(pos);
+    if (Game.isLegalMove(state, pos)) {
+      put(pos);
       render();
     }
   });
@@ -1029,6 +1170,11 @@
   btnTutorial.addEventListener('click', () => {
     if (!lesson) enterLesson(Tutorial.start(settings.tutorial.explore));
   });
+  // 回顾棋局：从还没落子的空棋盘看起
+  btnReview.addEventListener('click', () => reviewAt(0));
+  btnReviewPrev.addEventListener('click', () => reviewAt(review.step - 1));
+  btnReviewNext.addEventListener('click', () => reviewAt(review.step + 1));
+  btnReviewExit.addEventListener('click', () => reviewAt(null));
   tutorialActionsEl.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-action]');
     if (button) act(button.dataset.action);

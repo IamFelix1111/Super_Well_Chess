@@ -1,7 +1,7 @@
 const { dialog, ipcMain } = require('electron');
 const { SIDES } = require('../src/layout.js');
 const { AUTO, resolve, t } = require('../src/i18n.js');
-const { THEMES, isLang, COMPUTERS, isLevel, isPlainObject, readSettings, writeSettings } = require('./settings.js');
+const { THEMES, isLang, COMPUTERS, isLevel, isStep, isPlainObject, readSettings, writeSettings } = require('./settings.js');
 const { rotateWindow } = require('./window.js');
 const { cleanGame, cleanTutorial } = require('../src/tutorial.js');
 
@@ -65,8 +65,9 @@ function registerIpc({ settingsFile, getWindow, onSettingsChanged = () => {} }) 
     if ('lang' in patch && !isLang(patch.lang)) throw new TypeError(`unknown language: ${patch.lang}`);
     if ('computer' in patch && !COMPUTERS.includes(patch.computer)) throw new TypeError(`unknown computer side: ${patch.computer}`);
     if ('level' in patch && !isLevel(patch.level)) throw new TypeError(`unknown level: ${patch.level}`);
-    // 一局的着法与引导的进度由页面记下（每落一子、每讲一张卡片都会发来）：只校验形状
+    // 一局的着法、回顾到第几步与引导的进度由页面记下（每落一子、每翻一步、每讲一张卡片都会发来）：只校验形状
     if ('game' in patch && patch.game !== null && !cleanGame(patch.game)) throw new TypeError('game must be a list of cells');
+    if ('review' in patch && !isStep(patch.review)) throw new TypeError('review must be null or a non-negative integer');
     if ('tutorial' in patch && !isPlainObject(patch.tutorial)) throw new TypeError('tutorial progress must be an object');
 
     const next = {
@@ -76,6 +77,7 @@ function registerIpc({ settingsFile, getWindow, onSettingsChanged = () => {} }) 
       computer: 'computer' in patch ? patch.computer : settings.computer,
       level: 'level' in patch ? patch.level : settings.level,
       game: 'game' in patch ? cleanGame(patch.game) : settings.game,
+      review: 'review' in patch ? patch.review : settings.review,
       tutorial: 'tutorial' in patch ? cleanTutorial(patch.tutorial) : settings.tutorial,
     };
     const win = getWindow();
