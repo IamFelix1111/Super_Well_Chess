@@ -81,15 +81,15 @@ test('回顾棋局：一步是一次自己选的着连同它的连锁反应，�
   assert.ok(review.includes('const list = Chain.plays(history);'));
   // 超出一局的步数时停在最后一步，不小于 0
   assert.ok(review.includes('const n = Math.max(0, Math.min(list.length, step));'));
-  assert.ok(review.includes("info: Game.analyze(board), play: n ? list[n - 1] : null"));
+  assert.ok(review.includes('info: Game.analyze(board), plays: n ? Chain.streak(history.slice(0, shown)) : []'));
   // 回顾栏占去一行：出现、收起时棋盘都要重新排
   assert.ok(review.includes('if (opened) layout();'));
   assert.ok(review.includes('reviewEl.hidden = true;\n      layout();'));
   // 换了一局就不再回顾
-  const fresh = app.slice(app.indexOf('function freshBoard()'), app.indexOf('function lastPlay('));
+  const fresh = app.slice(app.indexOf('function freshBoard()'), app.indexOf('function marks()'));
   assert.ok(fresh.includes('closeReview();'));
   // 画的是翻到的那一步：局面和标记都换成那一步的
-  assert.ok(app.includes('? Render.scene(review.info, marks(), null, review.play)'));
+  assert.ok(app.includes('? Render.scene(review.info, marks(), null, review.plays)'));
   assert.ok(app.includes('const shown = review ? review.info : view;'));
   assert.ok(app.includes("turnEl.classList.toggle('thinking', !review && !shown.gameOver && thinking);"));
   // 回顾中不出现结果下方的两个小按钮

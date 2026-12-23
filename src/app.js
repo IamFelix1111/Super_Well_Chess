@@ -25,8 +25,8 @@
   const FIT_SPILL = 0.8;
   // 规则引导快进时，一手与下一手之间隔的时间
   const FAST_INTERVAL = 150;
-  // 电脑的“思考中”至少显示这么久：算得快也看得出它走了一步
-  const THINKING_DELAY = 500;
+  // 电脑从轮到它到落子至少隔这么久（1 秒）：算得快也看得出它想了一步，它连着下两手时也来得及看清前一手
+  const THINKING_DELAY = 1000;
   // 窗口窄时工具栏按档收紧（样式表里 #toolbar[data-compact] 的一到四档）：放得下就不再收
   const COMPACT_LEVELS = 4;
   // 对局方式菜单上的图标：两个人（双人对弈）、机器人（人机对弈），与语言菜单的地球图标同一套
@@ -82,15 +82,15 @@
   // 这一局按落子先后记下的位置（含自动落下的强制落子）：存进设置，下次打开接着下；下完的也留着，用来回顾
   let moves = [];
   // 棋盘是怎么走到现在的：每一手的位置，按先后排，自动落下的强制落子、摆好的局面里的着法也在内。
-  // 最近一手自己选的着和它引起的连锁反应从它算出来（见 chain.js 的 lastPlay）。
+  // 标出的几步（同一方连着下的每一步）从它算出来（见 chain.js 的 streak）。
   // 前 historyBase 手是摆出来的，不算谁刚下的：引导里摆好的局面，玩家动手之后才标。
   let history = [];
   let historyBase = 0;
-  // 上一次算出的 lastPlay：落一子才算一次，画每一帧时不重算
-  let played = { list: null, length: -1, value: null };
+  // 上一次算出的 streak：落一子才算一次，画每一帧时不重算
+  let played = { list: null, length: -1, base: -1, value: [] };
   // 回顾棋局：对局结束后一步一步地看这一局。null 是不在回顾，棋盘上是终局；
-  // 否则 { step, total, info, play }：翻到第 step 步（0 是还没落子的空棋盘），一共 total 步。
-  // 棋盘上显示的是那一步下完后的局面（info），那一步自己选的着画成双环、连同它的连锁反应铺琥珀色底色（play）
+  // 否则 { step, total, info, plays }：翻到第 step 步（0 是还没落子的空棋盘），一共 total 步。
+  // 棋盘上显示的是那一步下完后的局面（info），标出的几步（plays）每一步自己选的着画成双环、连同它的连锁反应铺琥珀色底色
   let review = null;
   let settings = { ...DEFAULT_SETTINGS };
   // 界面语言（i18n.js 里的语言代码），每次应用设置时由设置里的 lang 得出
@@ -166,10 +166,19 @@
     closeReview();
   }
 
-  /** 最近一手自己选的着和它引起的连锁反应落在哪几格（chain.js 的 lastPlay）；还没有谁下过子时为 null */
-  function lastPlay() {
-    if (played.list !== history || played.length !== history.length) {
-      played = { list: history, length: history.length, value: history.length > historyBase ? Chain.lastPlay(history) : null };
+  /**
+   * 标出的几步（chain.js 的 streak）：结尾连着由同一方选的每一步，一步是自己选的着连同它引起的连锁反应。
+   * 一方下完一步，连锁反应过后又轮到它，它接着下的每一步都标着；换了另一方选的着，就只标新的这一步。
+   * 还没有谁下过子时是空的
+   */
+  function streak() {
+    if (played.list !== history || played.length !== history.length || played.base !== historyBase) {
+      played = {
+        list: history,
+        length: history.length,
+        base: historyBase,
+        value: history.length > historyBase ? Chain.streak(history, historyBase) : [],
+      };
     }
     return played.value;
   }
@@ -190,11 +199,11 @@
   function paint() {
     // 像素密度可能变了而画布的 CSS 尺寸没变（窗口挪到缩放比例不同的屏幕上），每次绘制前都核对像素数
     for (const surface of surfaces) fit(surface);
-    // 规则引导进行时，面板要指出的格子与宫格高亮；最近一手自己选的着画成双环，它和它引起的连锁反应铺琥珀色底色。
-    // 回顾棋局时画面是翻到的那一步，标记也是那一步的
+    // 规则引导进行时，面板要指出的格子与宫格高亮；标出的几步（同一方连着下的每一步）自己选的着画成双环，它和它引起的连锁反应铺琥珀色底色。
+    // 回顾棋局时画面是翻到的那一步，标出的几步也是到那一步为止的
     const scene = review
-      ? Render.scene(review.info, marks(), null, review.play)
-      : Render.scene(view, marks(), panel, lastPlay());
+      ? Render.scene(review.info, marks(), null, review.plays)
+      : Render.scene(view, marks(), panel, streak());
     // 颜色随主题定义在样式表里
     const style = getComputedStyle(root);
     const color = (name) => style.getPropertyValue(`--${name}`).trim();
@@ -404,7 +413,7 @@
     if (!computerToMove()) return scheduleComputer();
     // 计算期间界面不动；每一手都有时间上限（见 ai.js 的 LEVELS）
     const pos = AI.choose(state, { level: settings.level, random: Math.random });
-    // “思考中”至少显示 THINKING_DELAY：算得快就等一会儿再落子
+    // 从轮到电脑到落子至少隔 THINKING_DELAY（1 秒）：算得快就等一会儿再落子
     const left = THINKING_DELAY - (performance.now() - thinkingSince);
     if (left > 0) computerTimer = setTimeout(() => placeComputer(pos), left);
     else placeComputer(pos);
@@ -1046,7 +1055,8 @@
   /**
    * 回顾棋局：翻到第 step 步；step 为 null 是回到结局、收起回顾栏。
    * 一步是一次自己选的着连同它引起的连锁反应（chain.js 的 plays）。翻到哪一步，棋盘上就是那一步下完后的样子，
-   * 那一步自己选的着画成双环、连同它的连锁反应铺琥珀色底色；信息区的得分、执子方也是当时的。
+   * 标出的几步与对局下到那里时一样：这一步与它前面连着由同一方选的每一步，自己选的着画成双环、连同它的连锁反应铺琥珀色底色；
+   * 信息区的得分、执子方也是当时的。
    * 第 0 步是还没落子的空棋盘。只有下完的一局才回顾；每翻一步都记进设置（见 persist）。
    */
   function reviewAt(step) {
@@ -1057,7 +1067,7 @@
       const shown = list.slice(0, n).reduce((count, play) => count + play.chain.length, 0);
       const board = shown ? Tutorial.replayMoves(history.slice(0, shown)) : Game.createGame();
       const opened = reviewEl.hidden;
-      review = { step: n, total: list.length, info: Game.analyze(board), play: n ? list[n - 1] : null };
+      review = { step: n, total: list.length, info: Game.analyze(board), plays: n ? Chain.streak(history.slice(0, shown)) : [] };
       reviewEl.hidden = false;
       updateReviewBar();
       // 回顾栏占去一行，棋盘按剩下的地方重新排

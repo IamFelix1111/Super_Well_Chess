@@ -191,3 +191,70 @@ test('最近一手自己选的着和它引起的连锁反应：只凭一局按�
   }
   assert.ok(withChain > 100, `these games contain chains (${withChain})`);
 });
+
+test('同一方连着选的几步：一方下完一步，连锁反应过后又轮到它，它接着下的每一步都在里面', () => {
+  // 还没有谁下过子时是空的
+  assert.deepEqual(Chain.streak([]), []);
+  // 只有一方下过、或最后换了另一方：只有最后这一步（就是 lastPlay）。第 40 格在第 4 宫的正中，所以下一手要下在第 4 宫里
+  assert.deepEqual(Chain.streak([40]), [{ move: 40, chain: [40] }]);
+  assert.deepEqual(Chain.streak([40, 36]), [{ move: 36, chain: [36] }]);
+  // 着法不合法时到此为止
+  assert.deepEqual(Chain.streak([40, 36, 40]), [{ move: 36, chain: [36] }]);
+
+  // 随机对局的每一步之后：结尾连着由同一方选的几步。与测试里的另一种算法比——
+  // 第 i 手是谁下的只看 i 的奇偶（红方先走、轮流落子）：从最后一步往前，直到换成另一方选的着。
+  // from（摆好的局面的手数）之前选的着不算；upto 是只看前面的几步（回顾棋局翻到某一步）。
+  const expected = (list, from = 0, upto = list.length) => {
+    // 每一步的第一手在整局里是第几手
+    const starts = list.map((_, k) => list.slice(0, k).reduce((count, play) => count + play.chain.length, 0));
+    const kept = [];
+    for (let k = 0; k < Math.min(upto, list.length); k++) {
+      if (starts[k] >= from) kept.push(k);
+    }
+    const run = [];
+    for (let j = kept.length - 1; j >= 0; j--) {
+      if (j < kept.length - 1 && starts[kept[j]] % 2 !== starts[kept[j + 1]] % 2) break;
+      run.unshift(list[kept[j]]);
+    }
+    return run;
+  };
+  let runs = 0;
+  let longest = 0;
+  let reviewed = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const random = mulberry32(seed);
+    const state = Game.createGame();
+    const played = [];
+    let info = Game.analyze(state);
+    while (!info.gameOver) {
+      const pos = info.legal[Math.floor(random() * info.legal.length)];
+      played.push(pos);
+      Game.place(state, pos);
+      info = Game.analyze(state);
+
+      const list = Chain.plays(played);
+      const run = Chain.streak(played);
+      assert.deepEqual(run, expected(list), `seed ${seed}: 第 ${played.length} 手之后`);
+      // 最后一步总在
+      assert.deepEqual(run[run.length - 1], list[list.length - 1], `seed ${seed}: 最后一步总在`);
+      if (run.length > 1) {
+        runs += 1;
+        longest = Math.max(longest, run.length);
+      }
+      if (!info.gameOver) continue;
+      // 下完之后，每四步处各查一遍（每一步处都查要慢好几倍，前面逐手核对时各种长度的着法都已经查过）：
+      // 摆好的局面：第 from 手之前选的着不算（from 取每一步第一手的序号）；
+      // 回顾棋局翻到某一步时：到那一步为止的着法，标出的几步就是下到那一步时的样子
+      list.forEach((_, k) => {
+        if (k % 4 !== 0 && k !== list.length - 1) return;
+        const shown = list.slice(0, k + 1).reduce((count, play) => count + play.chain.length, 0);
+        const from = shown - list[k].chain.length;
+        assert.deepEqual(Chain.streak(played, from), expected(list, from), `seed ${seed}: 前 ${from} 手是摆好的`);
+        assert.deepEqual(Chain.streak(played.slice(0, shown)), expected(list, 0, k + 1), `seed ${seed}: 回顾到第 ${k + 1} 步`);
+        reviewed += 1;
+      });
+    }
+  }
+  assert.ok(runs > 100 && longest >= 3, `these games contain runs of moves by the same side (${runs}, longest ${longest})`);
+  assert.ok(reviewed > 500, `the prepared-position and review forms were checked (${reviewed})`);
+});

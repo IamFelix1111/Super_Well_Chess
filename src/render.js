@@ -23,29 +23,31 @@
   const GUIDE_OPACITY = 0.24;
   // 画布比它画的宫格（或棋盘）四周各宽出这么多单位，放得下超出的边框
   const MARGIN = 4;
-  // 双环里面那一圈的半径：最近一手自己选的着画成里外两圈
+  // 双环里面那一圈的半径：标出的每一手自己选的着画成里外两圈
   const INNER = 9;
 
   /**
    * 把局面与盖在它上面的标记换算成要画的图形：
-   *   rings      棋子：{ block, index, side, alpha, double }，double 为真的是最近一手自己选的着（画成双环）
+   *   rings      棋子：{ block, index, side, alpha, double }，double 为真的是标出的那几手自己选的着（画成双环）
    *   lines      连线：{ block, index, side, alpha }
    *   borders    优势边框，按宫格序号排列，没有则为 null：{ side, alpha }
    *   frames     绿框围着的宫格序号
    *   boardFrame 是否在整个棋盘的外围画绿框
-   *   tint       要铺琥珀色底色的格子：最近这一手和它引起的连锁反应落子的那几格
+   *   tint       要铺琥珀色底色的格子：标出的每一步自己选的着和它引起的连锁反应落子的那几格
    *   guide      规则引导的高亮（{ cells, blocks }，没有则不画）：要点的那几格、正在讲的宫格
    * marks 是盖在实际局面上的标记（{ move, alpha }）：悬停的连锁反应半透明显示，
    * 正在闪烁的强制落子亮着时 alpha 为 1，灭的那一拍为 0。
-   * play 是最近一手自己选的着和它引起的连锁反应（chain.js 的 lastPlay：{ move, chain }），还没有谁下过子时为 null。
+   * plays 是标出的几步（chain.js 的 streak：[{ move, chain }]）：结尾连着由同一方选的每一步，一步是自己选的着连同它引起的连锁反应。
+   * 还没有谁下过子时为空的或 null。
    * 只有已落下的子才会画成双环，预览与闪烁的棋子不会。
    * 开局第一手哪里都能下，对局结束后无处落子，这两种情况不画绿框。
    */
-  function scene(info, marks, guide = null, play = null) {
+  function scene(info, marks, guide = null, plays = null) {
+    const marked = plays || [];
     const rings = [];
     const lines = [];
     const borders = new Array(Game.BLOCKS).fill(null);
-    const chosen = play ? play.move : -1;
+    const chosen = new Set(marked.map((play) => play.move));
 
     for (const { move, alpha } of marks) {
       rings.push({
@@ -75,7 +77,7 @@
           index: pos % Game.CELLS_PER_BLOCK,
           side,
           alpha: 1,
-          double: pos === chosen,
+          double: chosen.has(pos),
         });
       }
     }
@@ -102,7 +104,7 @@
       borders,
       frames,
       boardFrame,
-      tint: play ? play.chain.slice() : [],
+      tint: marked.reduce((cells, play) => cells.concat(play.chain), []),
       guide: guide ? { cells: guide.cells.slice(), blocks: guide.blocks.slice() } : null,
     };
   }
@@ -263,7 +265,7 @@
           Math.PI * 2,
         );
         ctx.stroke();
-        // 最近一手自己选的着是双环：在环的里面再画一圈。其余的子都是单环，一眼看得出刚下在哪一格
+        // 标出的自己选的着是双环：在环的里面再画一圈。其余的子都是单环，一眼看得出刚下在哪几格
         if (ring.double) {
           ctx.beginPath();
           ctx.arc(
@@ -304,7 +306,7 @@
         borderOn(ctx, edge, scale, dpr, border.alpha);
       }
 
-      // 最近这一手和它引起的连锁反应落子的格子铺一层琥珀色的底色，盖在棋子、边框之上
+      // 标出的每一步：自己选的着和它引起的连锁反应落子的格子铺一层琥珀色的底色，盖在棋子、边框之上
       const tinted = (scene.tint || []).filter((pos) => Math.floor(pos / Game.CELLS_PER_BLOCK) === block);
       if (tinted.length) {
         ctx.globalAlpha = GUIDE_OPACITY;

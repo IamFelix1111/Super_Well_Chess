@@ -65,3 +65,13 @@ test('电脑的“思考中”不在格里再折行，并且每种语言都恰�
     }
   }
 });
+
+// 电脑从轮到它到落子至少 1 秒（界面说明和网站上都这么写）：算得快就等到时间再落子。
+// 时间从轮到电脑那一刻起算，所以它连着下两手（中间只有自动落下的强制落子）时，每一手都看得清。
+test('电脑从轮到它到落子至少 1 秒', () => {
+  const app = read('app.js');
+  assert.equal(Number(/const THINKING_DELAY = (\d+);/.exec(app)[1]), 1000);
+  assert.ok(app.includes('thinkingSince = performance.now();'));
+  assert.ok(app.includes('const left = THINKING_DELAY - (performance.now() - thinkingSince);'));
+  assert.ok(app.includes('if (left > 0) computerTimer = setTimeout(() => placeComputer(pos), left);'));
+});
