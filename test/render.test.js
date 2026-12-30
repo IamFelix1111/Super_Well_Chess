@@ -377,7 +377,7 @@ test('标出的几步画成双环、铺琥珀色底色（同一方连着选的�
 
   // 页面把标出的几步交给 scene：由这一局到此刻为止的每一手算出来（同一方连着选的每一步），摆出来的局面要等玩家动手之后
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
-  assert.ok(app.includes('Render.scene(view, marks(), panel, streak())'), 'app.js does not pass streak() to scene');
+  assert.ok(app.includes('Render.scene(view, marks(), panel, streak(), certain)'), 'app.js does not pass streak() to scene');
   assert.ok(app.includes('history.length > historyBase ? Chain.streak(history, historyBase) : []'), 'app.js does not compute the marked steps from the history');
   for (const call of ['put(pos);', 'freshBoard();', 'history = settings.game.slice();', 'history = prepared.slice();', 'historyBase = history.length;']) {
     assert.ok(app.includes(call), `app.js does not say “${call}” any more`);

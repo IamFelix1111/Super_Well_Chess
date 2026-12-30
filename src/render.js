@@ -21,6 +21,8 @@
   const PREVIEW_OPACITY = 0.55;
   // 引导高亮的底色有多透明：透过去棋子与连线都还看得清
   const GUIDE_OPACITY = 0.24;
+  // 必然的结果（还没发生、但无论双方怎么下都不会变）的半透明程度，与悬停预览的 55% 分得开
+  const CERTAIN_OPACITY = 0.4;
   // 画布比它画的宫格（或棋盘）四周各宽出这么多单位，放得下超出的边框
   const MARGIN = 4;
   // 双环里面那一圈的半径：标出的每一手自己选的着画成里外两圈
@@ -41,13 +43,36 @@
    * 还没有谁下过子时为空的或 null。
    * 只有已落下的子才会画成双环，预览与闪烁的棋子不会。
    * 开局第一手哪里都能下，对局结束后无处落子，这两种情况不画绿框。
+   * certain 是必然的结果（certainty.js 的 facts），没有或 null 时什么都按已经落实的画：
+   *   还没下、但最后一定是某一方的子，和这样的三子连成的线，半透明地画出来；
+   *   提前确定的优势宫格，它的边框和生成的终极子也是必然的、还没落实的，半透明，宫格下满（终极宫格是对局结束）才不透明；
+   *   由此连成的终极宫格里的线同样到三颗子都落实才不透明。
    */
-  function scene(info, marks, guide = null, plays = null) {
+  function scene(info, marks, guide = null, plays = null, certain = null) {
     const marked = plays || [];
     const rings = [];
     const lines = [];
     const borders = new Array(Game.BLOCKS).fill(null);
     const chosen = new Set(marked.map((play) => play.move));
+    const facts = certain;
+    // 终极子落实了没有
+    const settled = (index) => !facts || facts.actual[index];
+    // 优势边框：宫格下满了才不透明
+    const sure = (block) => (!facts || facts.full[block] ? 1 : CERTAIN_OPACITY);
+
+    // 必然的子：还没下、但最后一定是某一方的格子
+    if (facts) {
+      for (let pos = 0; pos < Game.CELLS; pos++) {
+        if (info.effective[pos] || !facts.cells[pos]) continue;
+        rings.push({
+          block: Math.floor(pos / Game.CELLS_PER_BLOCK),
+          index: pos % Game.CELLS_PER_BLOCK,
+          side: facts.cells[pos],
+          alpha: CERTAIN_OPACITY,
+          double: false,
+        });
+      }
+    }
 
     for (const { move, alpha } of marks) {
       rings.push({
@@ -72,22 +97,39 @@
     for (let pos = 0; pos < Game.CELLS; pos++) {
       const side = info.effective[pos];
       if (side !== Game.EMPTY) {
+        // 提前确定的优势宫格生成的终极子还没落实
+        const unfixed = pos >= Game.REGULAR_CELLS && !settled(pos - Game.REGULAR_CELLS);
         rings.push({
           block: Math.floor(pos / Game.CELLS_PER_BLOCK),
           index: pos % Game.CELLS_PER_BLOCK,
           side,
-          alpha: 1,
+          alpha: unfixed ? CERTAIN_OPACITY : 1,
           double: chosen.has(pos),
         });
       }
     }
     for (let block = 0; block < Game.BLOCKS; block++) {
+      const base = block * Game.CELLS_PER_BLOCK;
       for (let index = 0; index < Game.LINES.length; index++) {
-        const side = Game.lineOwner(info.effective, block * Game.CELLS_PER_BLOCK, index);
-        if (side !== Game.EMPTY) lines.push({ block, index, side, alpha: 1 });
+        const side = Game.lineOwner(info.effective, base, index);
+        if (side !== Game.EMPTY) {
+          // 终极宫格里的线：三颗子都落实了才不透明
+          const unfixed = block === Game.ULTIMATE_BLOCK && !Game.LINES[index].every((cell) => settled(cell));
+          lines.push({ block, index, side, alpha: unfixed ? CERTAIN_OPACITY : 1 });
+          continue;
+        }
+        // 还没连成、但这三格最后一定是同一方的子：必然的线
+        const owner = facts ? facts.cells[base + Game.LINES[index][0]] : Game.EMPTY;
+        if (owner !== Game.EMPTY && Game.LINES[index].every((cell) => facts.cells[base + cell] === owner)) {
+          lines.push({ block, index, side: owner, alpha: CERTAIN_OPACITY });
+        }
       }
       if (info.advantages[block] !== Game.EMPTY) {
-        borders[block] = { side: info.advantages[block], alpha: 1 };
+        borders[block] = { side: info.advantages[block], alpha: sure(block) };
+      } else if (facts && facts.advantages[block] !== Game.EMPTY && !borders[block]) {
+        // 规则还没有直接确定、但把之后的走法都算过之后知道一定会成为的优势宫格。
+        // 悬停预览、闪烁正在这里生成终极子时，它的边框照旧是预览的
+        borders[block] = { side: facts.advantages[block], alpha: CERTAIN_OPACITY };
       }
     }
 
@@ -330,6 +372,7 @@
     INNER,
     PREVIEW_OPACITY,
     GUIDE_OPACITY,
+    CERTAIN_OPACITY,
     MARGIN,
     scene,
     draw,

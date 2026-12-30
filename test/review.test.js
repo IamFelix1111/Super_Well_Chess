@@ -89,7 +89,7 @@ test('回顾棋局：一步是一次自己选的着连同它的连锁反应，�
   const fresh = app.slice(app.indexOf('function freshBoard()'), app.indexOf('function marks()'));
   assert.ok(fresh.includes('closeReview();'));
   // 画的是翻到的那一步：局面和标记都换成那一步的
-  assert.ok(app.includes('? Render.scene(review.info, marks(), null, review.plays)'));
+  assert.ok(app.includes('? Render.scene(review.info, marks(), null, review.plays, certain)'));
   assert.ok(app.includes('const shown = review ? review.info : view;'));
   assert.ok(app.includes("turnEl.classList.toggle('thinking', !review && !shown.gameOver && thinking);"));
   // 回顾中不出现结果下方的两个小按钮
@@ -121,6 +121,15 @@ test('结果下方两个小按钮竖着叠起来放不下时，这一格里的�
   assert.ok(app.includes("cell.style.setProperty('--vfit', String(fit));"));
   // 边框、内边距不随比例缩小，所以量两遍
   assert.ok(app.includes('for (let pass = 0; pass < 2; pass++)'));
+  // 撤掉上一次的缩小要排在所有测量之前：带着它去量（换了语言、换了文字），量出来的 --fit 偏大，撤掉之后文字就太宽
+  const fit = app.slice(app.indexOf('function fitInfo()'), app.indexOf('/** 引导面板的一段文字'));
+  const reset = fit.indexOf("cell.style.setProperty('--vfit', '');");
+  assert.ok(reset >= 0);
+  assert.ok(reset < fit.indexOf('Math.min(...scores.map(measure))'));
+  assert.ok(reset < fit.indexOf("turnEl.style.setProperty('--fit', String(measure(turnEl)));"));
+  // cell 声明在函数开头（不是留着函数末尾那一份）
+  assert.equal(fit.split('const cell = turnEl.parentElement;').length, 2);
+  assert.ok(fit.indexOf('const cell = turnEl.parentElement;') < reset);
   assert.match(css, /#turn \{\s*font-size: calc\(var\(--u\) \* 0\.8px \* var\(--fit, 1\) \* var\(--vfit, 1\)\);/);
   assert.match(css, /#turn\.game-over \{\s*font-size: calc\(var\(--u\) \* 0\.9px \* var\(--fit, 1\) \* var\(--vfit, 1\)\);/);
   assert.match(css, /\.result-link \{[^}]*font-size: calc\(var\(--vfit, 1\) \* max\(11px,/);

@@ -250,6 +250,7 @@ body {
 .result-links {
   display: flex;
   flex: none;
+  flex-basis: 100%;
   flex-direction: column;
   align-items: center;
   gap: calc(6px * var(--vfit, 1));
@@ -542,6 +543,40 @@ html[data-side="left"] .stage {
   grid-area: turn;
 }
 
+/*
+ * 必然的结果：还没发生、但无论双方怎么下都不会变的，所以半透明。
+ *   #forecast      胜负已经不会变而对局还没结束时，执子方旁边的结果
+ *   .score-gain    得分后面的“+n”：必然还能再得的分（得分本身只算已经落实的）
+ */
+#forecast {
+  font-size: calc(var(--u) * 0.8px * var(--fit, 1) * var(--vfit, 1));
+  line-height: 1.15;
+  white-space: nowrap;
+  opacity: 0.4;
+}
+
+#forecast[hidden] {
+  display: none;
+}
+
+#forecast[data-result="red"] {
+  color: var(--red);
+}
+
+#forecast[data-result="blue"] {
+  color: var(--blue);
+}
+
+.score-gain {
+  opacity: 0.4;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.score-gain[hidden] {
+  display: none;
+}
+
 /* ---------- 棋盘：两块画布（棋盘、终极宫格），由脚本绘制 ---------- */
 
 .block-slot {
@@ -567,6 +602,19 @@ html[data-side="left"] .stage {
   justify-content: center;
   min-width: 0;
   min-height: 0;
+}
+
+/*
+ * 执子方那一格（写在 .info 之后才盖得过它）：执子方的文字和它旁边必然的结果排在同一行，放不下时折行；
+ * 对局结束后结果下方的小按钮占满一行的宽度，所以另起一行
+ */
+.info-turn {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: center;
+  justify-content: center;
+  column-gap: 0.3em;
 }
 
 /* ---------- 信息区 ---------- */
@@ -599,6 +647,9 @@ html[data-side="left"] .stage {
 /* 结果下方带着小按钮、竖着叠起来放不下时，脚本用 --vfit 把这一格里的文字和按钮一起按比例缩小 */
 #turn {
   font-size: calc(var(--u) * 0.8px * var(--fit, 1) * var(--vfit, 1));
+  /* 宽度就是文字的宽度：与旁边的结果排在同一行时，不被它挤得折行。比所在的那一格宽时由脚本缩小字号，
+     缩到那一格加上两侧的一部分间距为止（文字居中，略伸进间距）；文字自带的换行照旧，不在格里再折行 */
+  flex: none;
   line-height: 1.15;
   text-align: center;
   white-space: pre-line;

@@ -9,6 +9,7 @@
   const Tutorial = window.SuperWellTutorial;
   const AI = window.SuperWellAI;
   const Settings = window.SuperWellSettings;
+  const Certainty = window.SuperWellCertainty;
   const api = hasApi(window.electronAPI) ? window.electronAPI : null;
 
   // 设置里有哪几项、默认值是什么，与桌面版的主进程共用一份
@@ -29,6 +30,28 @@
   const THINKING_DELAY = 1000;
   // 窗口窄时工具栏按档收紧（样式表里 #toolbar[data-compact] 的一到四档）：放得下就不再收
   const COMPACT_LEVELS = 4;
+  // 剩余的常规空格不超过这么多格时，才把之后所有能走到的局面都算一遍，给出必然的结果
+  // （再早的局面算不完，只显示规则直接看得出的那部分）。每多两个空格，能走到的局面约是原来的三倍：
+  // 剩 20 格时一局里十之六七算得完，再往上多半算不完，白算一遍
+  const CERTAIN_FREE = 20;
+  // 必然的结果分片算：每片最多走这么多步（几毫秒）。一片花的时间长了（慢的机器上）stepCertainty 会把片减半，
+  // 片与片之间等界面闲下来（这一帧画完了、暂时没有别的事）再算下一片
+  const CERTAIN_SLICE = 400;
+  // 此刻每片最多走多少步：按上一片花的时间增减，最多 CERTAIN_SLICE。先用小片试：慢的机器上第一片也不至于太久
+  let certainSlice = Math.min(100, CERTAIN_SLICE);
+  // 排下一片：浏览器觉得界面闲下来了才调用（至多等 CERTAIN_IDLE 毫秒）；没有这个机制的浏览器用定时器让出一拍
+  const CERTAIN_IDLE = 200;
+  const idle = window.requestIdleCallback
+    ? {
+      request: (callback) => window.requestIdleCallback(callback, { timeout: CERTAIN_IDLE }),
+      cancel: (id) => window.cancelIdleCallback(id),
+    }
+    : {
+      request: (callback) => setTimeout(callback, 0),
+      cancel: (id) => clearTimeout(id),
+    };
+  // 执子方旁边必然的结果最小缩到多大：再小就看不清了，宁可折到下一行
+  const FORECAST_MIN = 0.6;
   // 对局方式菜单上的图标：两个人（双人对弈）、机器人（人机对弈），与语言菜单的地球图标同一套
   const PEOPLE_SHAPE = 'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z';
   const ROBOT_SHAPE = 'M20 9V7c0-1.1-.9-2-2-2h-3c0-1.66-1.34-3-3-3S9 3.34 9 5H6c-1.1 0-2 .9-2 2v2c-1.66 0-3 1.34-3 3s1.34 3 3 3v4c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-4c1.66 0 3-1.34 3-3s-1.34-3-3-3zM7.5 11.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5S9.83 13 9 13s-1.5-.67-1.5-1.5zM16 17H8v-2h8v2zm-1-4c-.83 0-1.5-.67-1.5-1.5S14.17 10 15 10s1.5.67 1.5 1.5S15.83 13 15 13z';
@@ -41,7 +64,10 @@
   const toolbar = document.getElementById('toolbar');
   const scoreRedEl = document.getElementById('score-red');
   const scoreBlueEl = document.getElementById('score-blue');
+  const gainRedEl = document.getElementById('gain-red');
+  const gainBlueEl = document.getElementById('gain-blue');
   const turnEl = document.getElementById('turn');
+  const forecastEl = document.getElementById('forecast');
   const btnNew = document.getElementById('btn-new');
   const btnRotate = document.getElementById('btn-rotate');
   const btnTheme = document.getElementById('btn-theme');
@@ -89,9 +115,17 @@
   // 上一次算出的 streak：落一子才算一次，画每一帧时不重算
   let played = { list: null, length: -1, base: -1, value: [] };
   // 回顾棋局：对局结束后一步一步地看这一局。null 是不在回顾，棋盘上是终局；
-  // 否则 { step, total, info, plays }：翻到第 step 步（0 是还没落子的空棋盘），一共 total 步。
+  // 否则 { step, total, state, info, plays }：翻到第 step 步（0 是还没落子的空棋盘），一共 total 步。
   // 棋盘上显示的是那一步下完后的局面（info），标出的几步（plays）每一步自己选的着画成双环、连同它的连锁反应铺琥珀色底色
   let review = null;
+  // 必然的结果（certainty.js）：certain 是棋盘上这个局面目前算出的结果；算过的局面都留在 analyzer 里，下一手之后多半已经算过
+  let analyzer = Certainty.createAnalyzer();
+  let certain = null;
+  // 等连锁反应落完再算的定时器；排着等界面闲下来的下一片
+  let certainTimer = 0;
+  let certainIdle = 0;
+  // 上次算不完的局面还剩几个常规空格：又少了 3 格之前不再试（再试也是白算）；还没有算不完过
+  let certainTooBig = Infinity;
   let settings = { ...DEFAULT_SETTINGS };
   // 界面语言（i18n.js 里的语言代码），每次应用设置时由设置里的 lang 得出
   let lang = I18n.DEFAULT;
@@ -196,14 +230,70 @@
     return list;
   }
 
+  /** 棋盘上显示的局面：回顾时是翻到的那一步 */
+  function shownState() {
+    return review ? review.state : state;
+  }
+
+  /**
+   * 局面换了，重新给出必然的结果：规则直接看得出的那部分（已确定的优势宫格和它的终极子）立刻就有；
+   * 剩的常规空格不多时，把之后所有能走到的局面分片算一遍，算完再画一次、更新信息区。
+   * 算过的局面都留着，所以下一手之后多半不用再算。
+   */
+  function startCertainty() {
+    clearTimeout(certainTimer);
+    certainTimer = 0;
+    idle.cancel(certainIdle);
+    certainIdle = 0;
+    const shown = shownState();
+    analyzer.start({ board: shown.board.slice(), lastPos: shown.lastPos });
+    certain = analyzer.facts();
+    if (!analyzer.running) return;
+    if (regularFree(shown) <= CERTAIN_FREE && regularFree(shown) <= certainTooBig) stepCertainty();
+  }
+
+  /** 接着算一片；算完了就把它带来的东西画出来。局面已经换了的话，这次计算已被 startCertainty 打断 */
+  function stepCertainty() {
+    // 连锁反应正在落子：等它落完再算，闪烁不卡
+    if (auto) {
+      certainTimer = setTimeout(stepCertainty, 100);
+      return;
+    }
+    const started = performance.now();
+    const finished = analyzer.step(certainSlice);
+    // 这一片花的时间长了就减半（至少 40 步），短了就慢慢加回去：慢的机器上一片也只占几毫秒，片与片之间界面照常响应
+    const took = performance.now() - started;
+    if (took > 8) certainSlice = Math.max(40, Math.floor(certainSlice / 2));
+    else if (took < 3 && certainSlice < CERTAIN_SLICE) certainSlice = Math.min(CERTAIN_SLICE, certainSlice + 40);
+    if (!finished) {
+      // 下一片等界面闲下来再做
+      certainIdle = idle.request(stepCertainty);
+      return;
+    }
+    certainIdle = 0;
+    certainTimer = 0;
+    certain = analyzer.facts();
+    if (!certain.exact) certainTooBig = regularFree(shownState()) - 3;
+    // 棋盘上多出必然的子、线、优势宫格；信息区的“+n”与必然的结果也更新
+    paint();
+    updateInfo();
+    fitInfo();
+  }
+
+  function regularFree(shown) {
+    let free = 0;
+    for (let pos = 0; pos < Game.REGULAR_CELLS; pos++) if (!shown.board[pos]) free++;
+    return free;
+  }
+
   function paint() {
     // 像素密度可能变了而画布的 CSS 尺寸没变（窗口挪到缩放比例不同的屏幕上），每次绘制前都核对像素数
     for (const surface of surfaces) fit(surface);
     // 规则引导进行时，面板要指出的格子与宫格高亮；标出的几步（同一方连着下的每一步）自己选的着画成双环，它和它引起的连锁反应铺琥珀色底色。
-    // 回顾棋局时画面是翻到的那一步，标出的几步也是到那一步为止的
+    // 回顾棋局时画面是翻到的那一步，标出的几步也是到那一步为止的。两者都带上必然的结果（certain）
     const scene = review
-      ? Render.scene(review.info, marks(), null, review.plays)
-      : Render.scene(view, marks(), panel, streak());
+      ? Render.scene(review.info, marks(), null, review.plays, certain)
+      : Render.scene(view, marks(), panel, streak(), certain);
     // 颜色随主题定义在样式表里
     const style = getComputedStyle(root);
     const color = (name) => style.getPropertyValue(`--${name}`).trim();
@@ -471,11 +561,31 @@
     return { computer: side === 'red' || side === 'blue' ? side : 'none', level: AI.LEVELS[level] ? level : settings.level };
   }
 
-  /** 信息区的文字：双方得分，以及执子方、电脑的“思考中”或终局结果。回顾棋局时是翻到那一步时的得分与执子方 */
+  /** 必然还能再得的分：有就写成半透明的“+n”，没有就藏起来 */
+  function showGain(element, value) {
+    element.textContent = `+${value}`;
+    element.hidden = value < 1;
+  }
+
+  /**
+   * 信息区的文字：双方得分（只算已经落实的，必然还能再得的分另写在旁边）、执子方、电脑的“思考中”或终局结果。
+   * 胜负已经不会变而对局还没结束时，结果半透明地显示在执子方旁边。回顾棋局时是翻到那一步时的得分与执子方
+   */
   function updateInfo() {
+    if (!certain) startCertainty();
     const shown = review ? review.info : view;
-    scoreRedEl.textContent = scoreText(shown.redScore);
-    scoreBlueEl.textContent = scoreText(shown.blueScore);
+    const solid = Certainty.solidScore(shown, certain);
+    const gain = Certainty.certainGain(shown, certain);
+    scoreRedEl.textContent = scoreText(solid[0]);
+    scoreBlueEl.textContent = scoreText(solid[1]);
+    showGain(gainRedEl, gain[0]);
+    showGain(gainBlueEl, gain[1]);
+    const forecast = shown.gameOver ? null : certain.winner;
+    forecastEl.hidden = forecast === null;
+    if (forecast !== null) {
+      forecastEl.textContent = forecast === Game.DRAW ? t('result-draw') : forecast === Game.RED ? t('result-red') : t('result-blue');
+      forecastEl.dataset.result = forecast === Game.DRAW ? 'draw' : sideOf(forecast);
+    }
     // “思考中”的两行是文字自带的换行：这时不在格里再折行（样式表里 #turn.thinking），放不下就缩小字号
     turnEl.classList.toggle('thinking', !review && !shown.gameOver && thinking);
 
@@ -506,6 +616,10 @@
    * 格子、间距与字号都随格子大小等比变化，所以比例只取决于语言和文字本身。
    */
   function fitInfo() {
+    // 先把竖向的缩放撤掉（见函数末尾）：下面的几个比例都按正常大小来量。上一次留下的缩放还在时去量，量出来的比例
+    // 会偏大，等它撤掉文字就比放得下的宽度宽（换了语言、换了文字就会这样）
+    const cell = turnEl.parentElement;
+    cell.style.setProperty('--vfit', '');
     const measure = (element) => {
       element.style.setProperty('--fit', '');
       const space = element.parentElement.clientWidth + geometry.gap * FIT_SPILL;
@@ -521,6 +635,16 @@
     const scoreFit = Math.min(...scores.map(measure));
     for (const element of scores) element.style.setProperty('--fit', String(scoreFit));
     turnEl.style.setProperty('--fit', String(measure(turnEl)));
+    // 执子方旁边必然的结果：排在执子方文字的右边，按剩下的宽度缩小（最小缩到 FORECAST_MIN）；
+    // 连这样也放不下就由样式折到下一行，再按整格的宽度缩小
+    if (!forecastEl.hidden) {
+      forecastEl.style.setProperty('--fit', '');
+      const natural = forecastEl.getBoundingClientRect().width;
+      const columnGap = parseFloat(getComputedStyle(forecastEl.parentElement).columnGap) || 0;
+      const room = forecastEl.parentElement.clientWidth - turnEl.getBoundingClientRect().width - columnGap - 1;
+      const beside = room / Math.max(natural, 1);
+      forecastEl.style.setProperty('--fit', String(beside >= FORECAST_MIN ? Math.min(1, beside) : measure(forecastEl)));
+    }
     // 对局结束后结果下方的小按钮：文字比所在的那一格宽时同样缩小（最小缩到 0.8），再放不下就由样式折行
     for (const link of [btnReview, btnTutorial]) {
       if (link.hidden) continue;
@@ -538,8 +662,6 @@
     }
     // 结果和两个小按钮竖着叠起来比所在的那一格高（小窗口里、文字长的语言）：把这一格里的文字和按钮一起按比例缩小。
     // 量两遍：边框、内边距不随比例缩小，缩过之后可能还差一点
-    const cell = turnEl.parentElement;
-    cell.style.setProperty('--vfit', '');
     if (!btnReview.hidden) {
       const height = cell.getBoundingClientRect().height;
       let fit = 1;
@@ -601,6 +723,8 @@
   function render() {
     setHover(-1);
     view = Game.analyze(state);
+    // 局面变了：必然的结果重新算（规则直接看得出的部分立刻有，其余的分片算）
+    startCertainty();
 
     updateInfo();
     fitInfo();
@@ -1067,7 +1191,7 @@
       const shown = list.slice(0, n).reduce((count, play) => count + play.chain.length, 0);
       const board = shown ? Tutorial.replayMoves(history.slice(0, shown)) : Game.createGame();
       const opened = reviewEl.hidden;
-      review = { step: n, total: list.length, info: Game.analyze(board), plays: n ? Chain.streak(history.slice(0, shown)) : [] };
+      review = { step: n, total: list.length, state: board, info: Game.analyze(board), plays: n ? Chain.streak(history.slice(0, shown)) : [] };
       reviewEl.hidden = false;
       updateReviewBar();
       // 回顾栏占去一行，棋盘按剩下的地方重新排

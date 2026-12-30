@@ -72,13 +72,15 @@
   <main id="board-area">
     <div class="stage" id="stage">
       <section class="info info-score" id="score-panel" aria-label="Score">
-        <div class="score red"><span class="score-label" id="label-red">Red:</span><span class="score-value" id="score-red">00</span></div>
-        <div class="score blue"><span class="score-label" id="label-blue">Blue:</span><span class="score-value" id="score-blue">00</span></div>
+        <!-- 得分只算已经落实的；必然还能再得的分写在后面的 gain 里，半透明的“+n”（文字由脚本填入） -->
+        <div class="score red"><span class="score-label" id="label-red">Red:</span><span class="score-value" id="score-red">00</span><span class="score-gain" id="gain-red" hidden></span></div>
+        <div class="score blue"><span class="score-label" id="label-blue">Blue:</span><span class="score-value" id="score-blue">00</span><span class="score-gain" id="gain-blue" hidden></span></div>
       </section>
       <div class="block-slot" id="ultimate"><canvas role="img" aria-label="Ultimate block"></canvas></div>
+      <!-- 执子方旁边是必然的结果：胜负已经不会变而对局还没结束时，半透明地显示（文字由脚本填入） -->
       <section class="info info-turn">
         <span id="turn">Red
-to move</span>
+to move</span><span id="forecast" hidden></span>
         <div class="result-links">
           <button id="btn-review" class="result-link" type="button" hidden>Review game</button>
           <button id="btn-tutorial" class="result-link" type="button" hidden>Rules tutorial</button>
@@ -95,6 +97,7 @@ to move</span>
   <script src="i18n.js"></script>
   <script src="tutorial.js"></script>
   <script src="ai.js"></script>
+  <script src="certainty.js"></script>
   <script src="settings.js"></script>
   <script src="app.js"></script>
 </body>
