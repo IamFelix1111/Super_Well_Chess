@@ -49,7 +49,15 @@
         </optgroup>
       </select>
     </label>
-    <button id="btn-theme" type="button" class="button button-end" title="Switch between the dark and the light theme (T)">Theme: dark</button>
+    <!-- 主题：深色 / 浅色（一套完整的渲染配置，见 theme.js）。样子与语言菜单相同；快捷键 T 仍在两者间切换 -->
+    <label class="menu menu-end" id="theme">
+      <span class="menu-face" aria-hidden="true">
+        <svg class="menu-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 2.05a8 8 0 0 1 0 15.9V4.05z"/></svg>
+        <span class="menu-name" id="theme-name">dark</span>
+        <svg class="menu-caret" viewBox="0 0 12 12"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <select id="theme-select" aria-label="Theme"></select>
+    </label>
   </header>
 
   <!-- 规则引导的面板：引导进行时才显示（文字由脚本填入，这里只是脚本没跑起来时的英语兜底） -->
@@ -101,6 +109,7 @@ to move</span>
   <script src="ai.js"></script>
   <script src="certainty.js"></script>
   <script src="settings.js"></script>
+    <script src="theme.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

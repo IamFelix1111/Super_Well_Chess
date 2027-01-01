@@ -134,7 +134,8 @@ test('页面里的静态文字是英语的译文（脚本没跑起来时的兜�
   assert.ok(html.includes(`<meta name="description" content="${english.summary}">`));
   assert.ok(html.includes(`title="${I18n.t(DEFAULT, 'new-game-title', { key: 'N' })}">${english['new-game']}</button>`));
   assert.ok(html.includes(`title="${I18n.t(DEFAULT, 'rotate-title', { key: 'R' })}">${english.rotate}</button>`));
-  assert.ok(html.includes(`title="${I18n.t(DEFAULT, 'theme-title', { key: 'T' })}">Theme: dark</button>`));
+  assert.ok(html.includes(`<select id="theme-select" aria-label="${english['theme-label']}"></select>`));
+  assert.ok(html.includes(`<span class="menu-name" id="theme-name">${english['theme-dark']}</span>`));
   assert.ok(html.includes(`<select id="lang-select" aria-label="${english.language}"></select>`));
   assert.ok(html.includes(`aria-label="${english['score-label']}">`));
   assert.ok(html.includes(`<span class="score-label" id="label-red">${english.red}</span>`));

@@ -1,8 +1,33 @@
+/*
+ * 主题（颜色、透明度、字体、字号）都由 src/theme.js 写成这些变量；这里只留深色的兜底值，
+ * 让脚本还没跑时（以及不跑脚本的场合）也有一个能看的界面。data-theme 照旧标在根元素上。
+ */
 :root {
+  color-scheme: dark;
   --font-ui: "DengXian", "等线", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --size-ui: 14px;
+  --size-info: 0.8;
+  --size-info-result: 0.9;
+  --opacity-preview: 0.55;
+  --opacity-certain: 0.4;
+  --opacity-guide: 0.3;
+  --bg: #000000;
+  --fg: #ffffff;
+  --grid: #ffffff;
+  --red: #ff5545;
+  --blue: #3d7bff;
+  --green: #00dc50;
+  --guide: #ffc400;
+  --toolbar-bg: #111111;
+  --toolbar-border: #2c2c2c;
+  --button-bg: #1f1f1f;
+  --button-border: #444444;
+  --button-fg: #f2f2f2;
+  --button-hover: #2c2c2c;
+  --focus: #00dc50;
   --toolbar-height: 40px;
-  /* --u 是一格的边长（像素），--gap 是宫格间距，--margin 是画布在宫格区域外的留白；都由脚本设置 */
+  /* --u 是一格的边长（像素），--uu 是终极宫格一格的边长，--gap 是宫格间距，--margin 是画布在宫格区域外的留白；都由脚本设置 */
   --u: 50;
   --gap: 40px;
   --margin: 4px;
@@ -21,43 +46,6 @@
   :root {
     --tutorial-height: 88px;
   }
-}
-
-html[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #000000;
-  --fg: #ffffff;
-  --grid: #ffffff;
-  --red: #ff0000;
-  --blue: #0064ff;
-  --green: #00dc50;
-  /* 规则引导的高亮：琥珀色，与红、蓝、绿都分得开 */
-  --guide: #ffc400;
-  --toolbar-bg: #111111;
-  --toolbar-border: #2c2c2c;
-  --button-bg: #1f1f1f;
-  --button-border: #444444;
-  --button-fg: #f2f2f2;
-  --button-hover: #2c2c2c;
-  --focus: #00dc50;
-}
-
-html[data-theme="light"] {
-  color-scheme: light;
-  --bg: #ffffff;
-  --fg: #1a1a1a;
-  --grid: #1a1a1a;
-  --red: #e00000;
-  --blue: #0050e0;
-  --green: #009a3a;
-  --guide: #e08a00;
-  --toolbar-bg: #f3f3f3;
-  --toolbar-border: #d9d9d9;
-  --button-bg: #ffffff;
-  --button-border: #bfbfbf;
-  --button-fg: #1a1a1a;
-  --button-hover: #ececec;
-  --focus: #0050e0;
 }
 
 /* 首次布局完成前不显示，避免主题闪烁 */
@@ -103,7 +91,7 @@ body {
 
 .button {
   flex: none;
-  font: 14px/1 var(--font-ui);
+  font: var(--size-ui, 14px)/1 var(--font-ui);
   padding: 8px 14px;
   border: 1px solid var(--button-border);
   border-radius: 6px;
@@ -141,7 +129,8 @@ body {
   transform: none;
 }
 
-.button-end {
+.button-end,
+.menu-end {
   margin-left: auto;
 }
 
@@ -184,7 +173,7 @@ body {
   grid-area: title;
   margin: 0 0 6px;
   color: var(--guide);
-  font: 600 14px/1.25 var(--font-ui);
+  font: 600 var(--size-ui, 14px)/1.25 var(--font-ui);
 }
 
 .tutorial-body {
@@ -195,7 +184,7 @@ body {
   /* 正文放不下要滚动时，滚动条细一点、颜色淡一点：窄窗口里正文本来就窄 */
   scrollbar-width: thin;
   scrollbar-color: var(--button-border) transparent;
-  font: 14px/1.45 var(--font-ui);
+  font: var(--size-ui, 14px)/1.45 var(--font-ui);
   /* 窗口很窄、按钮的文字又长时正文只剩很窄一条：放不下的长单词从中间断开，不横向溢出 */
   overflow-wrap: anywhere;
 }
@@ -309,14 +298,14 @@ body {
 }
 
 .review-title {
-  font: 600 14px/1.25 var(--font-ui);
+  font: 600 var(--size-ui, 14px)/1.25 var(--font-ui);
 }
 
 /* 步数：宽度不随数字长短变，翻起来不左右跳 */
 .review-step {
   min-width: 7em;
   text-align: center;
-  font: 14px/1 var(--font-ui);
+  font: var(--size-ui, 14px)/1 var(--font-ui);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -506,7 +495,7 @@ body {
   display: grid;
   gap: var(--gap);
   grid-template-columns: repeat(3, calc(var(--u) * 3px));
-  grid-template-rows: repeat(4, calc(var(--u) * 3px));
+  grid-template-rows: calc(var(--uu, var(--u)) * 3px + var(--uface-b, 0px)) repeat(3, calc(var(--u) * 3px));
   grid-template-areas:
     "score ultimate turn"
     "board board board"
@@ -520,7 +509,7 @@ body {
 
 html[data-side="right"] .stage,
 html[data-side="left"] .stage {
-  grid-template-columns: repeat(4, calc(var(--u) * 3px));
+  grid-template-columns: repeat(3, calc(var(--u) * 3px)) calc(var(--uu, var(--u)) * 3px + var(--uface-r, 0px));
   grid-template-rows: repeat(3, calc(var(--u) * 3px));
 }
 
@@ -532,6 +521,7 @@ html[data-side="right"] .stage {
 }
 
 html[data-side="bottom"] .stage {
+  grid-template-rows: repeat(3, calc(var(--u) * 3px)) calc(var(--uu, var(--u)) * 3px + var(--uface-t, 0px));
   grid-template-areas:
     "board board board"
     "board board board"
@@ -540,6 +530,7 @@ html[data-side="bottom"] .stage {
 }
 
 html[data-side="left"] .stage {
+  grid-template-columns: calc(var(--uu, var(--u)) * 3px + var(--uface-l, 0px)) repeat(3, calc(var(--u) * 3px));
   grid-template-areas:
     "turn board board board"
     "ultimate board board board"
@@ -550,8 +541,13 @@ html[data-side="left"] .stage {
   grid-area: score;
 }
 
+/* 终极宫格与棋盘的间距与宫格之间的不同时，多出的部分在它朝棋盘的那一侧（脚本按换边设置） */
 #ultimate {
   grid-area: ultimate;
+  margin-top: var(--uface-t, 0px);
+  margin-right: var(--uface-r, 0px);
+  margin-bottom: var(--uface-b, 0px);
+  margin-left: var(--uface-l, 0px);
 }
 
 #board {
@@ -566,14 +562,15 @@ html[data-side="left"] .stage {
  * 执子方旁边半透明的两项，排成一行（.turn-extra）：
  *   #forecast      必然的结果：胜负已经不会变而对局还没结束时
  *   #next          悬停预览：这一步和它引起的连锁反应落完之后轮到的一方
- * 这一行整体排在执子方文字的右边，放不下时折到下一行；两项一起按放不放得下缩小字号（--fit 由脚本写在这一行上）
+ * 不占文档流（绝对定位，钉在执子方那一格里）：执子方文字的位置和大小不因这一行的显隐而改变。脚本把它放在执子方
+ * 右边的空位里、与执子方的第一行对齐，空位放不下时放到执子方下方，都按空位缩小字号（--fit 由脚本写在这一行上）
  */
 .turn-extra {
+  position: absolute;
   display: flex;
-  flex: none;
   align-items: baseline;
   column-gap: 0.3em;
-  font-size: calc(var(--u) * 0.8px * var(--fit, 1) * var(--vfit, 1));
+  font-size: calc(var(--u) * var(--size-info, 0.8) * 1px * var(--fit, 1) * var(--vfit, 1));
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -583,7 +580,7 @@ html[data-side="left"] .stage {
 }
 
 #forecast {
-  opacity: 0.4;
+  opacity: var(--opacity-certain, 0.4);
 }
 
 #forecast[hidden] {
@@ -600,7 +597,7 @@ html[data-side="left"] .stage {
 
 /* 悬停预览里接下来轮到的一方：与棋盘上的预览同样透明，颜色是那一方的 */
 #next {
-  opacity: 0.55;
+  opacity: var(--opacity-preview, 0.55);
 }
 
 #next[hidden] {
@@ -615,10 +612,16 @@ html[data-side="left"] .stage {
   color: var(--blue);
 }
 
+/* 得分后面的“+n/−n”：不占这一行的宽度（绝对定位，钉在行的右边），得分的位置和大小不因它的显隐而改变；
+   脚本按右边的空位缩小它（--gain-fit 写在它自己身上） */
 .score-gain {
-  opacity: 0.4;
+  position: absolute;
+  left: calc(100% + 0.25em);
+  opacity: var(--opacity-certain, 0.4);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  font-size: calc(var(--u) * var(--size-info, 0.8) * 1px * var(--fit, 1) * var(--gain-fit, 1));
+  line-height: 1.15;
 }
 
 .score-gain[hidden] {
@@ -653,10 +656,11 @@ html[data-side="left"] .stage {
 }
 
 /*
- * 执子方那一格（写在 .info 之后才盖得过它）：执子方的文字和它旁边半透明的那一行（必然的结果、悬停预览里接下来
- * 轮到的一方）排在同一行，放不下时折行；对局结束后结果下方的小按钮占满一行的宽度，所以另起一行
+ * 执子方那一格（写在 .info 之后才盖得过它）：执子方的文字自己居中；它旁边半透明的那一行（必然的结果、接下来轮到的
+ * 一方）不占文档流（见 .turn-extra），所以执子方的位置不因它改变。对局结束后结果下方的小按钮占满一行的宽度，另起一行
  */
 .info-turn {
+  position: relative;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: baseline;
@@ -668,11 +672,12 @@ html[data-side="left"] .stage {
 /* ---------- 信息区 ---------- */
 
 .score {
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: 0.25em;
-  /* --fit 不大于 1：文字比所在的那一格宽时（有的语言里“红:”很长），脚本把字号按它缩小 */
-  font-size: calc(var(--u) * 0.8px * var(--fit, 1));
+  /* --fit 不大于 1：文字比所在的那一格宽时（有的语言里“红:”很长），脚本把字号按它缩小（量的时候不含“+n/−n”） */
+  font-size: calc(var(--u) * var(--size-info, 0.8) * 1px * var(--fit, 1));
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -694,8 +699,8 @@ html[data-side="left"] .stage {
 
 /* 结果下方带着小按钮、竖着叠起来放不下时，脚本用 --vfit 把这一格里的文字和按钮一起按比例缩小 */
 #turn {
-  font-size: calc(var(--u) * 0.8px * var(--fit, 1) * var(--vfit, 1));
-  /* 宽度就是文字的宽度：与旁边的结果排在同一行时，不被它挤得折行。比所在的那一格宽时由脚本缩小字号，
+  font-size: calc(var(--u) * var(--size-info, 0.8) * 1px * var(--fit, 1) * var(--vfit, 1));
+  /* 宽度就是文字的宽度：旁边半透明的预览不占文档流，挤不到它。比所在的那一格宽时由脚本缩小字号，
      缩到那一格加上两侧的一部分间距为止（文字居中，略伸进间距）；文字自带的换行照旧，不在格里再折行 */
   flex: none;
   line-height: 1.15;
@@ -709,7 +714,7 @@ html[data-side="left"] .stage {
 }
 
 #turn.game-over {
-  font-size: calc(var(--u) * 0.9px * var(--fit, 1) * var(--vfit, 1));
+  font-size: calc(var(--u) * var(--size-info-result, 0.9) * 1px * var(--fit, 1) * var(--vfit, 1));
   font-weight: 700;
 }
 

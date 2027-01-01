@@ -169,21 +169,25 @@ test('悬停预览的绿框：这一步连同连锁反应落完之后允许落�
   assert.ok(setHover.includes('hoverAfter = hoverMoves ? Chain.after(state, pos) : null;'), 'setHover does not work out the position after the preview');
   assert.ok(setHover.indexOf('hoverAfter =') < setHover.indexOf('paint();'));
   for (const call of ['paint();', 'updateInfo();', 'fitInfo();']) assert.ok(setHover.includes(call), `setHover does not say “${call}”`);
-  assert.ok(app.includes('Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo)'));
+  assert.ok(app.includes('Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo, { opacities: theme.opacities })'));
   assert.ok(app.includes('const coming = undo ? undo.after.turn'));
   assert.ok(app.includes('(!review && hoverAfter && !hoverAfter.gameOver) ? hoverAfter.turn : null;'));
   assert.ok(app.includes('nextEl.hidden = coming === null;'));
   assert.ok(app.includes("nextEl.textContent = coming === Game.RED ? t('next-red') : t('next-blue');"));
   assert.ok(app.includes('extraEl.hidden = forecastEl.hidden && nextEl.hidden;'));
-  // 那一行两项一起按放不放得下缩小
-  assert.ok(app.includes("extraEl.style.setProperty('--fit', String(beside >= FORECAST_MIN ? Math.min(1, beside) : Math.min(1, whole)));"));
+  // 那一行不占文档流（执子方的位置不因它显隐而改变），由脚本钉在执子方右边的空位里，放不下时放到执子方下方
+  assert.ok(app.includes('if (beside >= FORECAST_MIN) {'), 'the extra row is placed beside the turn text whenever that fits');
+  assert.ok(app.includes("extraEl.style.setProperty('--fit', String(Math.min(1, beside)));"));
+  assert.ok(app.includes("extraEl.style.left = `${turnRect.right - cellRect.left + columnGap}px`;"));
+  assert.ok(app.includes("extraEl.style.top = `${turnRect.bottom - cellRect.top + 1}px`;"));
   const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
   assert.ok(page.includes('<span class="turn-extra" id="turn-extra" hidden><span id="forecast" hidden></span><span id="next" hidden></span></span>'), 'the page does not hold the two translucent items in one row');
   const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(css, /#next \{[^}]*opacity: 0\.55;/);
+  assert.match(css, /#next \{[^}]*opacity: var\(--opacity-preview, 0\.55\);/);
   assert.match(css, /#next\[hidden\] \{\s*display: none;/);
-  assert.match(css, /\.turn-extra \{[^}]*flex: none;/);
+  assert.match(css, /\.turn-extra \{[^}]*position: absolute;/);
   assert.match(css, /\.turn-extra\[hidden\] \{\s*display: none;/);
+  assert.match(css, /\.info-turn \{[^}]*position: relative;/);
 });
 
 test('悔棋的预览：将失效的子、连线、优势边框与底色变淡；预览悔棋之后的绿框与最后一子的双环', () => {
@@ -543,7 +547,7 @@ test('标出的几步画成双环、铺琥珀色底色（同一方连着选的�
   // 页面把标出的几步交给 scene：由这一局到此刻为止的每一手算出来（同一方连着选的每一步），摆出来的局面要等玩家动手之后。
   // 悔棋之后只把最后一颗子画成双环（plays 是那一步），鼠标悬停在「悔棋」按钮上时再带上悔棋的预览（undo）
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
-  assert.ok(app.includes('Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo)'), 'app.js does not pass the marked steps and the undo preview to scene');
+  assert.ok(app.includes('Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo, { opacities: theme.opacities })'), 'app.js does not pass the marked steps and the undo preview to scene');
   assert.ok(app.includes('history.length > historyBase ? Chain.streak(history, historyBase) : []'), 'app.js does not compute the marked steps from the history');
   assert.ok(app.includes('Chain.undoAt(moves, computerSide() || Game.EMPTY, historyBase)'), 'app.js does not find the undo point');
   assert.ok(app.includes("btnUndo.addEventListener('pointerenter'"), 'app.js does not wire the undo hover preview');

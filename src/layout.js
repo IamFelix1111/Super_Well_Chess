@@ -28,6 +28,23 @@
   const SIZE_SLACK = 1;
   const GAP_RATIO = 0.8;
   const MARGIN_RATIO = 0.6;
+  // 终极宫格与普通宫格之比（现在是 1：一样大，将来可能更大）；它与棋盘的间距之比（现在与宫格之间的间距相同）
+  const ULTIMATE_SCALE = 1;
+  const ULTIMATE_GAP_RATIO = 0.8;
+
+  /** 补全一套布局比例（来自主题，见 theme.js）：缺的用这里的默认值 */
+  function ratiosOf(ratios) {
+    const own = ratios || {};
+    const ultimate = own.ultimate || {};
+    return {
+      gapRatio: own.gapRatio !== undefined ? own.gapRatio : GAP_RATIO,
+      marginRatio: own.marginRatio !== undefined ? own.marginRatio : MARGIN_RATIO,
+      ultimate: {
+        scale: ultimate.scale !== undefined ? ultimate.scale : ULTIMATE_SCALE,
+        gapRatio: ultimate.gapRatio !== undefined ? ultimate.gapRatio : ULTIMATE_GAP_RATIO,
+      },
+    };
+  }
 
   function assertSide(side) {
     if (!SIDES.includes(side)) throw new RangeError(`unknown side: ${side}`);
@@ -49,18 +66,25 @@
     return isHorizontal(side) ? { cols: 12, rows: 9 } : { cols: 9, rows: 12 };
   }
 
-  function spacing(unit) {
-    return { gap: Math.round(unit * GAP_RATIO), margin: Math.round(unit * MARGIN_RATIO) };
+  /** 终极宫格与棋盘之间多出来的间距（它的间距之比与宫格之间的不同时为正） */
+  function ufaceOf(ratios) {
+    return Math.round(ratios.ultimate.gapRatio * 1000 - ratios.gapRatio * 1000) / 1000;
+  }
+
+  function spacing(unit, ratios) {
+    const r = ratiosOf(ratios);
+    return { gap: Math.round(unit * r.gapRatio), ugap: Math.round(unit * r.ultimate.gapRatio), margin: Math.round(unit * r.marginRatio) };
   }
 
   /** 舞台为容纳该格子大小所需的尺寸（棋盘区域，不含顶部工具栏） */
-  function areaSize(side, unit) {
+  function areaSize(side, unit, ratios) {
     assertSide(side);
     const { cols, rows } = gridShape(side);
-    const { gap, margin } = spacing(unit);
+    const { gap, margin } = spacing(unit, ratios);
+    const uface = ufaceOf(ratiosOf(ratios)) * unit;
     return {
-      width: cols * unit + (cols / 3 - 1) * gap + 2 * margin,
-      height: rows * unit + (rows / 3 - 1) * gap + 2 * margin,
+      width: cols * unit + (cols / 3 - 1) * gap + 2 * margin + (isHorizontal(side) ? uface : 0),
+      height: rows * unit + (rows / 3 - 1) * gap + 2 * margin + (isHorizontal(side) ? 0 : uface),
     };
   }
 
@@ -74,16 +98,17 @@
    * 在给定窗口内容区尺寸（含工具栏）下能放下的最大整数格子大小。
    * extra 是被别的栏占去的高度（规则引导的面板），格子按剩下的地方算，最小可以到 PANEL_MIN_UNIT。
    */
-  function unitFor(side, width, height, extra = 0) {
+  function unitFor(side, width, height, extra = 0, ratios) {
     const { cols, rows } = gridShape(side);
+    const r = ratiosOf(ratios);
     const availableWidth = Math.max(0, width);
     const availableHeight = Math.max(0, height - TOOLBAR_HEIGHT - Math.max(0, extra));
     const estimate = Math.floor(Math.min(
-      availableWidth / (cols + GAP_RATIO * (cols / 3 - 1) + 2 * MARGIN_RATIO),
-      availableHeight / (rows + GAP_RATIO * (rows / 3 - 1) + 2 * MARGIN_RATIO),
+      availableWidth / (cols + r.gapRatio * (cols / 3 - 1) + 2 * r.marginRatio + (isHorizontal(side) ? ufaceOf(r) : 0)),
+      availableHeight / (rows + r.gapRatio * (rows / 3 - 1) + 2 * r.marginRatio + (isHorizontal(side) ? 0 : ufaceOf(r))),
     ));
     const fits = (unit) => {
-      const area = areaSize(side, unit);
+      const area = areaSize(side, unit, r);
       return area.width <= availableWidth && area.height <= availableHeight;
     };
 
@@ -170,6 +195,10 @@
     TOOLBAR_HEIGHT,
     SCREEN_MARGIN,
     SIZE_SLACK,
+    GAP_RATIO,
+    MARGIN_RATIO,
+    ULTIMATE_SCALE,
+    ULTIMATE_GAP_RATIO,
     nextSide,
     isHorizontal,
     gridShape,

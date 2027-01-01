@@ -181,10 +181,33 @@ test('页面：局面变了就重新给出必然的结果，分片算，算完�
   const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
   assert.ok(page.indexOf('<script src="certainty.js"></script>') < page.indexOf('<script src="app.js"></script>'));
   for (const id of ['gain-red', 'gain-blue', 'forecast']) assert.ok(page.includes(`id="${id}"`), id);
-  // 样式：必然的结果是半透明的
+  // 样式：必然的结果是半透明的（程度与画布同源，都来自 theme.js 写下的变量）
   const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 'utf8');
   for (const selector of ['#forecast {', '.score-gain {']) {
     const rule = css.slice(css.indexOf(selector));
-    assert.ok(/opacity: 0\.\d+;/.test(rule.slice(0, rule.indexOf('}'))), selector);
+    assert.ok(/opacity: var\(--opacity-certain, 0\.4\);/.test(rule.slice(0, rule.indexOf('}'))), selector);
   }
+});
+
+test('“+n/−n”不占得分行的宽度，执子方旁边那一行不占文档流：得分与执子方的位置和大小不因预览的显隐而改变', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // “+n/−n”绝对定位，钉在得分行的右边：量得分行的 --fit 时自然不含它
+  assert.match(css, /\.score \{[^}]*position: relative;/);
+  assert.match(css, /\.score-gain \{[^}]*position: absolute;/);
+  assert.match(css, /\.score-gain \{[^}]*left: calc\(100% \+ 0\.25em\);/);
+  assert.match(css, /\.score-gain \{[^}]*font-size: calc\(var\(--u\) \* var\(--size-info, 0\.8\) \* 1px \* var\(--fit, 1\) \* var\(--gain-fit, 1\)\);/);
+  // 执子方旁边那一行同样不占文档流（.info-turn 变成定位的基准）
+  assert.match(css, /\.info-turn \{[^}]*position: relative;/);
+  assert.match(css, /\.turn-extra \{[^}]*position: absolute;/);
+  const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
+  // 得分行的右边有空位就放“+n/−n”，按空位缩小（最小到 0.45），上下与那一行居中对齐
+  const gains = app.slice(app.indexOf("for (const element of [gainRedEl, gainBlueEl])"), app.indexOf('function text('));
+  assert.ok(gains.includes("element.style.setProperty('--gain-fit', String(Math.max(0.45, Math.min(1, (allowed - rect.left) / Math.max(rect.width, 1)))));"));
+  assert.ok(gains.includes('const allowed = row.parentElement.getBoundingClientRect().right + geometry.gap * FIT_SPILL / 2;'));
+  assert.ok(gains.includes("element.style.top = `${(row.getBoundingClientRect().height - element.getBoundingClientRect().height) / 2}px`;"));
+  // 执子方旁边那一行：放在竖向缩放定下来之后（--vfit 会改变执子方的大小），与执子方的第一行对齐；放不下时放到执子方下方
+  const fit = app.slice(app.indexOf('function fitInfo()'), app.indexOf('function text('));
+  assert.ok(fit.indexOf('cell.style.setProperty(\'--vfit\', String(fit));') < fit.indexOf('if (!extraEl.hidden) {'), 'the extra row must be placed after the vertical fit is settled');
+  assert.ok(fit.includes('const room = cellRect.right + geometry.gap * FIT_SPILL / 2 - turnRect.right - columnGap - 1;'));
+  assert.ok(fit.includes("extraEl.style.top = `${turnRect.top - cellRect.top + (lineOf(turnEl) - lineOf(extraEl)) / 2}px`;"));
 });

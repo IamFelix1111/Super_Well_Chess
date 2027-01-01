@@ -76,7 +76,8 @@
   const btnUndo = document.getElementById('btn-undo');
   // 「悔棋」按钮的文字在它里面那个 span 上：窗口最窄的一档里按钮只显示图标
   const undoLabelEl = document.getElementById('undo-label');
-  const btnTheme = document.getElementById('btn-theme');
+  const themeSelect = document.getElementById('theme-select');
+  const themeName = document.getElementById('theme-name');
   const btnTutorial = document.getElementById('btn-tutorial');
   const langSelect = document.getElementById('lang-select');
   const langName = document.getElementById('lang-name');
@@ -103,6 +104,10 @@
   const manifestEl = document.querySelector('link[rel="manifest"]');
 
   // 两块画布：棋盘上是 9 个常规宫格，另一块只有终极宫格
+  // 主题（颜色、透明度、粗细、布局比例）都在 theme.js 的配置里；applySettings 换主题时更新
+  const Theme = window.SuperWellTheme;
+  let theme = Theme.themeConfig(Settings.DEFAULT_SETTINGS.theme);
+
   const surfaces = [
     { canvas: document.querySelector('#board canvas'), blocks: Array.from({ length: Game.REGULAR_BLOCKS }, (_, block) => block) },
     { canvas: document.querySelector('#ultimate canvas'), blocks: [Game.ULTIMATE_BLOCK] },
@@ -350,20 +355,22 @@
         : null;
     const plays = undid && moves.length ? [{ move: moves[moves.length - 1], chain: [] }] : streak();
     const scene = review
-      ? Render.scene(review.info, marks(), null, review.plays, certain)
-      : Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo);
-    // 颜色随主题定义在样式表里
-    const style = getComputedStyle(root);
-    const color = (name) => style.getPropertyValue(`--${name}`).trim();
+      ? Render.scene(review.info, marks(), null, review.plays, certain, null, null, { opacities: theme.opacities })
+      : Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo, { opacities: theme.opacities });
+    // 颜色、粗细与透明度都来自当前主题（theme.js）；画布的绿框颜色等不再经过样式表
     const colors = {
-      grid: color('grid'),
-      green: color('green'),
-      guide: color('guide'),
-      [Game.RED]: color('red'),
-      [Game.BLUE]: color('blue'),
+      grid: theme.colors.grid,
+      green: theme.colors.green,
+      guide: theme.colors.guide,
+      [Game.RED]: theme.colors.red,
+      [Game.BLUE]: theme.colors.blue,
     };
+    const options = { metrics: theme.metrics, opacities: theme.opacities };
     for (const surface of surfaces) {
-      Render.draw(surface.context, scene, { ...geometry, dpr: surface.dpr, blocks: surface.blocks }, colors);
+      const own = surface.blocks[0] === Game.ULTIMATE_BLOCK
+        ? { unit: geometry.ultimateUnit, margin: geometry.ultimateMargin }
+        : {};
+      Render.draw(surface.context, scene, { ...geometry, ...own, dpr: surface.dpr, blocks: surface.blocks }, colors, options);
     }
     // 悬停在可以下的格子上，或连锁反应进行中（点哪里都能跳过）时，指针是手形
     stage.style.cursor = auto || hoverMoves ? 'pointer' : '';
@@ -715,21 +722,20 @@
       element.style.whiteSpace = wrapping;
       return Math.min(1, space / Math.max(width, 1));
     };
-    // 两行得分的字号保持一致：取两者都放得下的比例
+    // 两行得分的字号保持一致：取两者都放得下的比例。“+n/−n”不占这一行的宽度，得分的位置和大小不因为它显隐而改变
     const scores = [scoreRedEl.parentElement, scoreBlueEl.parentElement];
     const scoreFit = Math.min(...scores.map(measure));
     for (const element of scores) element.style.setProperty('--fit', String(scoreFit));
     turnEl.style.setProperty('--fit', String(measure(turnEl)));
-    // 执子方旁边半透明的那一行（必然的结果、悬停预览里接下来轮到的一方）：两项一起排在执子方文字的右边，按剩下的宽度
-    // 缩小（最小缩到 FORECAST_MIN）；连这样也放不下就由样式折到下一行，再按整格的宽度缩小
-    if (!extraEl.hidden) {
-      extraEl.style.setProperty('--fit', '');
-      const width = extraEl.getBoundingClientRect().width;
-      const columnGap = parseFloat(getComputedStyle(cell).columnGap) || 0;
-      const room = cell.clientWidth - turnEl.getBoundingClientRect().width - columnGap - 1;
-      const beside = room / Math.max(width, 1);
-      const whole = (cell.clientWidth + geometry.gap * FIT_SPILL) / Math.max(width, 1);
-      extraEl.style.setProperty('--fit', String(beside >= FORECAST_MIN ? Math.min(1, beside) : Math.min(1, whole)));
+    // 得分后面的“+n/−n”：钉在得分行的右边，按右边的空位缩小（最小到 0.45，实在放不下就略伸进更外面的空白里）
+    for (const element of [gainRedEl, gainBlueEl]) {
+      if (element.hidden) continue;
+      element.style.setProperty('--gain-fit', '');
+      const row = element.parentElement;
+      const rect = element.getBoundingClientRect();
+      const allowed = row.parentElement.getBoundingClientRect().right + geometry.gap * FIT_SPILL / 2;
+      element.style.setProperty('--gain-fit', String(Math.max(0.45, Math.min(1, (allowed - rect.left) / Math.max(rect.width, 1)))));
+      element.style.top = `${(row.getBoundingClientRect().height - element.getBoundingClientRect().height) / 2}px`;
     }
     // 对局结束后结果下方的小按钮：文字比所在的那一格宽时同样缩小（最小缩到 0.8），再放不下就由样式折行
     for (const link of [btnReview, btnTutorial]) {
@@ -756,6 +762,40 @@
         if (need <= height + 0.5) break;
         fit = Math.max(0.5, fit * height / need);
         cell.style.setProperty('--vfit', String(fit));
+      }
+    }
+    // 执子方旁边半透明的那一行（必然的结果、接下来轮到的一方）：不占文档流，钉在空位里——执子方的位置和大小不因为它显隐而改变。
+    // 右边的空位放得下（缩到 FORECAST_MIN 仍放得下）就排在执子方右边、与它的第一行对齐；放不下就放到执子方下方，
+    // 按整格的宽度缩小，下方有终局的小按钮时以按钮为界。放在竖向缩放定下来之后：位置按缩放后的执子方量
+    if (!extraEl.hidden) {
+      extraEl.style.setProperty('--fit', '');
+      const cellRect = cell.getBoundingClientRect();
+      const turnRect = turnEl.getBoundingClientRect();
+      const width = extraEl.getBoundingClientRect().width;
+      const columnGap = parseFloat(getComputedStyle(cell).columnGap) || 0;
+      const room = cellRect.right + geometry.gap * FIT_SPILL / 2 - turnRect.right - columnGap - 1;
+      const beside = room / Math.max(width, 1);
+      const lineOf = (element) => {
+        const style = getComputedStyle(element);
+        return parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.15;
+      };
+      if (beside >= FORECAST_MIN) {
+        extraEl.style.setProperty('--fit', String(Math.min(1, beside)));
+        extraEl.style.left = `${turnRect.right - cellRect.left + columnGap}px`;
+        extraEl.style.top = `${turnRect.top - cellRect.top + (lineOf(turnEl) - lineOf(extraEl)) / 2}px`;
+      } else {
+        let fit = Math.min(1, (cell.clientWidth + geometry.gap * FIT_SPILL) / Math.max(width, 1));
+        extraEl.style.setProperty('--fit', String(fit));
+        const boundary = btnReview.hidden ? cellRect.bottom : btnReview.getBoundingClientRect().top - 1;
+        const below = boundary - turnRect.bottom - 1;
+        const height = extraEl.getBoundingClientRect().height;
+        if (height > below) {
+          fit = Math.max(0.4, fit * below / Math.max(height, 1));
+          extraEl.style.setProperty('--fit', String(fit));
+        }
+        const rect = extraEl.getBoundingClientRect();
+        extraEl.style.left = `${(cell.clientWidth - rect.width) / 2}px`;
+        extraEl.style.top = `${turnRect.bottom - cellRect.top + 1}px`;
       }
     }
   }
@@ -847,12 +887,27 @@
     fitToolbar();
     // 引导面板、回顾栏占去的高度：棋盘按剩下的地方算格子大小
     const extra = (tutorialEl.hidden ? 0 : tutorialEl.offsetHeight) + (reviewEl.hidden ? 0 : reviewEl.offsetHeight);
-    // unitFor 接收窗口内容区尺寸（含工具栏），与主进程的计算口径一致
-    const unit = Layout.unitFor(settings.side, root.clientWidth, root.clientHeight, extra);
-    geometry = { unit, gap: Layout.spacing(unit).gap, margin: Render.MARGIN * unit / Render.CELL };
+    // unitFor 接收窗口内容区尺寸（含工具栏），与主进程的计算口径一致；布局比例（宫格间距、
+    // 终极宫格的大小与间距、舞台留白）来自当前主题
+    const ratios = theme.layout;
+    const unit = Layout.unitFor(settings.side, root.clientWidth, root.clientHeight, extra, ratios);
+    const space = Layout.spacing(unit, ratios);
+    geometry = {
+      unit,
+      gap: space.gap,
+      margin: theme.metrics.margin * unit / Render.CELL,
+      ultimateUnit: Math.round(unit * ratios.ultimate.scale),
+      ultimateMargin: theme.metrics.margin * Math.round(unit * ratios.ultimate.scale) / Render.CELL,
+    };
     root.style.setProperty('--u', String(unit));
+    root.style.setProperty('--uu', String(geometry.ultimateUnit));
     root.style.setProperty('--gap', `${geometry.gap}px`);
     root.style.setProperty('--margin', `${geometry.margin}px`);
+    // 终极宫格与棋盘之间的间距与宫格之间的不同时，多出的部分加在它朝棋盘的那一侧
+    const uface = Math.round(space.ugap - space.gap);
+    for (const [side, name] of [['top', 't'], ['right', 'r'], ['bottom', 'b'], ['left', 'l']]) {
+      root.style.setProperty(`--uface-${name}`, settings.side === side ? `${uface}px` : '0px');
+    }
     // 换边或格子大小真的变了，格子才会移位：此时旧的悬停预览不再对应当前位置。
     // 尺寸没变的 resize 事件（例如重复触发）不打断预览
     if (unit !== layoutMark.unit || settings.side !== layoutMark.side) setHover(-1);
@@ -890,7 +945,7 @@
     langSelect.setAttribute('aria-label', t('language'));
     // 对局方式菜单里的文字也是译文：整块重写（选项、图标、提示与设置对得上，见 applySettings）
     fillModeMenu();
-    btnTheme.title = t('theme-title', { key: 'T' });
+    fillThemeMenu();
     scorePanelEl.setAttribute('aria-label', t('score-label'));
     labelRedEl.textContent = t('red');
     labelBlueEl.textContent = t('blue');
@@ -911,17 +966,31 @@
     if (lesson) updatePanel(true);
   }
 
+  /** 主题菜单的选项：主题的名字随界面语言 */
+  function fillThemeMenu() {
+    themeSelect.replaceChildren(...Theme.THEMES.map((id) => new Option(t(`theme-${id}`), id)));
+  }
+
+  /** 主题菜单的面子显示当前主题 */
+  function syncThemeMenu() {
+    themeSelect.value = settings.theme;
+    themeName.textContent = t(`theme-${settings.theme}`);
+    const label = t('theme-label');
+    themeSelect.title = label;
+    themeSelect.setAttribute('aria-label', label);
+  }
+
   function applySettings() {
     lang = I18n.resolve(settings.lang, browserLanguages());
     applyLanguage();
-    root.dataset.theme = settings.theme;
+    theme = Theme.apply(root, settings.theme);
     root.dataset.side = settings.side;
-    btnTheme.textContent = t('theme-button', { theme: t(settings.theme === 'light' ? 'theme-light' : 'theme-dark') });
     // 浏览器的地址栏、安装成应用后的标题栏跟随主题
-    themeColorEl.content = getComputedStyle(root).getPropertyValue('--bg').trim();
+    themeColorEl.content = theme.colors.bg;
     btnRotate.title = t('rotate-where', { side: t(`side-${settings.side}`), key: 'R' });
     langSelect.value = lang;
     syncModeMenu();
+    syncThemeMenu();
     layout();
     // 信息区的文字也是译文：换了语言要重写，并重新量它放不放得下
     updateInfo();
@@ -1492,7 +1561,7 @@
   btnUndo.addEventListener('pointerenter', () => { if (!btnUndo.disabled) setUndoHover(true); });
   btnUndo.addEventListener('pointerleave', () => setUndoHover(false));
   btnUndo.addEventListener('click', () => { if (!btnUndo.disabled) undo(); });
-  btnTheme.addEventListener('click', toggleTheme);
+  themeSelect.addEventListener('change', () => updateSettings({ theme: themeSelect.value }));
   btnTutorial.addEventListener('click', () => {
     if (!lesson) enterLesson(Tutorial.start(settings.tutorial.explore));
   });

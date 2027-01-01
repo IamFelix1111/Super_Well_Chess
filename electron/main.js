@@ -1,4 +1,5 @@
 const { app, BrowserWindow, Menu, nativeTheme, screen } = require('electron');
+const Theme = require('../src/theme.js');
 const path = require('node:path');
 const I18n = require('../src/i18n.js');
 const { defaultSize } = require('../src/layout.js');
@@ -29,7 +30,7 @@ function createMainWindow() {
     title: I18n.t(language, 'name'),
     // 开发模式下启动时，窗口用的是 Electron 自带的图标，换成游戏自己的
     icon: path.join(__dirname, '..', 'src', 'icon-512.png'),
-    backgroundColor: settings.theme === 'light' ? '#ffffff' : '#000000',
+    backgroundColor: Theme.themeConfig(settings.theme).colors.bg,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

@@ -13,20 +13,23 @@
 })(typeof self !== 'undefined' ? self : this, function (Game) {
   'use strict';
 
-  // 宫格为 3×3 格，每格 50 个单位，边长 150；棋子是半径 15 的环
+  // 宫格为 3×3 格，每格 50 个单位，边长 150
   const CELL = 50;
   const BLOCK = CELL * 3;
-  const RING = 15;
-  // 预览（悬停的连锁反应、连锁里还没轮到闪烁的强制落子）的半透明程度
-  const PREVIEW_OPACITY = 0.55;
-  // 引导高亮的底色有多透明：透过去棋子与连线都还看得清
-  const GUIDE_OPACITY = 0.24;
-  // 必然的结果（还没发生、但无论双方怎么下都不会变）的半透明程度，与悬停预览的 55% 分得开
-  const CERTAIN_OPACITY = 0.4;
-  // 画布比它画的宫格（或棋盘）四周各宽出这么多单位，放得下超出的边框
-  const MARGIN = 4;
-  // 双环里面那一圈的半径：标出的每一手自己选的着画成里外两圈
-  const INNER = 9;
+  // 半透明的程度（一套主题可以带别的值来，见 scene/draw 的 options）：预览（悬停的连锁反应、
+  // 连锁里还没轮到闪烁的强制落子）、引导高亮与连标底色的底色、必然的结果（与预览的分得开）
+  const OPACITIES = { preview: 0.55, guide: 0.24, certain: 0.4 };
+  const PREVIEW_OPACITY = OPACITIES.preview;
+  const GUIDE_OPACITY = OPACITIES.guide;
+  const CERTAIN_OPACITY = OPACITIES.certain;
+  // 粗细与半径，单位与格子同尺（一格 = CELL）：网格线、棋子（环）的粗细（双环的内环同粗）、棋子的半径、
+  // 双环内环的半径、三连的连线（也是引导粗框的粗细）、绿框、优势边框向里外各伸的距离、
+  // 画布在宫格区域外的留白（放得下伸出宫格的边框）
+  const METRICS = { grid: 1, ring: 2, ringRadius: 15, innerRadius: 9, line: 3, borderReach: 1, frame: 3, margin: 4 };
+  const RING = METRICS.ringRadius;
+  const INNER = METRICS.innerRadius;
+  const MARGIN = METRICS.margin;
+  const DEFAULT_OPTIONS = { metrics: METRICS, opacities: OPACITIES };
 
   /**
    * 把局面与盖在它上面的标记换算成要画的图形：
@@ -59,7 +62,8 @@
  *   fadeAlpha 要失效的内容画成多不透明：悬停预览是 PREVIEW_OPACITY；悔棋进行中的闪烁，亮的那一拍是 1（照旧）、
  *             灭的那一拍是 0（不画）。本来就半透明的（必然的子、线、边框）不会因此变亮
  */
-function scene(info, marks, guide = null, plays = null, certain = null, after = null, undo = null) {
+function scene(info, marks, guide = null, plays = null, certain = null, after = null, undo = null, options = DEFAULT_OPTIONS) {
+    const opacities = options.opacities;
   const marked = plays || [];
   const rings = [];
   const lines = [];
@@ -72,11 +76,11 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
   const fadeBorders = undo ? undo.fade.borders : null;
   const fadeTint = undo ? undo.fade.tint : null;
   // 要失效的内容画成多不透明
-  const fadeAlpha = undo && undo.fadeAlpha !== undefined ? undo.fadeAlpha : PREVIEW_OPACITY;
+  const fadeAlpha = undo && undo.fadeAlpha !== undefined ? undo.fadeAlpha : opacities.preview;
   // 终极子落实了没有
   const settled = (index) => !facts || facts.actual[index];
   // 优势边框：宫格下满了才不透明
-  const sure = (block) => (!facts || facts.full[block] ? 1 : CERTAIN_OPACITY);
+  const sure = (block) => (!facts || facts.full[block] ? 1 : opacities.certain);
 
     // 必然的子：还没下、但最后一定是某一方的格子
     if (facts) {
@@ -86,7 +90,7 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
           block: Math.floor(pos / Game.CELLS_PER_BLOCK),
           index: pos % Game.CELLS_PER_BLOCK,
           side: facts.cells[pos],
-          alpha: CERTAIN_OPACITY,
+          alpha: opacities.certain,
           double: false,
         });
       }
@@ -117,7 +121,7 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
       if (side !== Game.EMPTY) {
         // 提前确定的优势宫格生成的终极子还没落实；悔棋时将要失效的子按 fadeAlpha 画（本来就半透明的不变亮）
         const unfixed = pos >= Game.REGULAR_CELLS && !settled(pos - Game.REGULAR_CELLS);
-        const base = unfixed ? CERTAIN_OPACITY : 1;
+        const base = unfixed ? opacities.certain : 1;
         rings.push({
           block: Math.floor(pos / Game.CELLS_PER_BLOCK),
           index: pos % Game.CELLS_PER_BLOCK,
@@ -135,13 +139,13 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
           // 终极宫格里的线：三颗子都落实了才不透明；悔棋时将要失效的线按 fadeAlpha 画
           const unfixed = block === Game.ULTIMATE_BLOCK && !Game.LINES[index].every((cell) => settled(cell));
           const faded = fadeLines && fadeLines.has(`${block}:${index}`);
-          lines.push({ block, index, side, alpha: faded ? Math.min(unfixed ? CERTAIN_OPACITY : 1, fadeAlpha) : unfixed ? CERTAIN_OPACITY : 1 });
+          lines.push({ block, index, side, alpha: faded ? Math.min(unfixed ? opacities.certain : 1, fadeAlpha) : unfixed ? opacities.certain : 1 });
           continue;
         }
         // 还没连成、但这三格最后一定是同一方的子：必然的线
         const owner = facts ? facts.cells[base + Game.LINES[index][0]] : Game.EMPTY;
         if (owner !== Game.EMPTY && Game.LINES[index].every((cell) => facts.cells[base + cell] === owner)) {
-          lines.push({ block, index, side: owner, alpha: CERTAIN_OPACITY });
+          lines.push({ block, index, side: owner, alpha: opacities.certain });
         }
       }
       if (info.advantages[block] !== Game.EMPTY) {
@@ -151,7 +155,7 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
       } else if (facts && facts.advantages[block] !== Game.EMPTY && !borders[block]) {
         // 规则还没有直接确定、但把之后的走法都算过之后知道一定会成为的优势宫格。
         // 悬停预览、闪烁正在这里生成终极子时，它的边框照旧是预览的
-        borders[block] = { side: facts.advantages[block], alpha: CERTAIN_OPACITY };
+        borders[block] = { side: facts.advantages[block], alpha: opacities.certain };
       }
     }
 
@@ -177,7 +181,7 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
         block: Math.floor(undo.last / Game.CELLS_PER_BLOCK),
         index: undo.last % Game.CELLS_PER_BLOCK,
         side: info.effective[undo.last],
-        alpha: PREVIEW_OPACITY,
+        alpha: opacities.preview,
         double: true,
       });
     }
@@ -269,16 +273,16 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
    * 格子铺底色，再在格子里面贴边画一圈粗框（不压网格线）。
    * 宫格整个高亮时，里面的格子只加框、不再叠一层底色。画在每个宫格的最后，盖在棋子、边框之上。
    */
-  function highlight(ctx, guide, block, x, y, unit, scale, dpr, color) {
+  function highlight(ctx, guide, block, x, y, unit, scale, dpr, color, metrics, guideOpacity) {
     const index = (pos) => pos % Game.CELLS_PER_BLOCK;
     const spots = guide.cells.filter((pos) => Math.floor(pos / Game.CELLS_PER_BLOCK) === block);
     const whole = guide.blocks.includes(block);
     if (!spots.length && !whole) return;
     const side = BLOCK * scale;
-    ctx.globalAlpha = GUIDE_OPACITY;
+    ctx.globalAlpha = guideOpacity;
     ctx.fillStyle = color;
     if (whole) ctx.fillRect(x, y, side, side);
-    const line = thickness(3 * scale, dpr);
+    const line = thickness(metrics.line * scale, dpr);
     for (const pos of spots) {
       if (!whole) ctx.fillRect(x + (index(pos) % 3) * unit, y + Math.floor(index(pos) / 3) * unit, unit, unit);
     }
@@ -301,8 +305,11 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
    *   blocks  这张画布上的宫格，按 3×3 排列：棋盘是 0~8，终极宫格只有 [9]
    * colors 以执子方的取值为键给出棋子颜色，另有 grid（网格）、green（绿框）与 guide（引导的高亮）。
    */
-  function draw(ctx, scene, view, colors) {
-    const { unit, gap, margin, dpr, blocks } = view;
+  function draw(ctx, scene, view, colors, options = DEFAULT_OPTIONS) {
+    const { unit, gap, dpr, blocks } = view;
+    const m = options.metrics;
+    const opacities = options.opacities;
+    const margin = view.margin;
     const scale = unit / CELL;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, ctx.canvas.width / dpr, ctx.canvas.height / dpr);
@@ -317,12 +324,12 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
     if ((scene.boardFrame || scene.previewBoardFrame) && blocks.length > 1) {
       const rimOf = (index) => {
         const at = cornerOf(index);
-        return rim(at.x, at.y, BLOCK * scale, scale, dpr);
+        return rim(at.x, at.y, BLOCK * scale, m.grid * scale, dpr);
       };
       const [topLeft, topRight, bottomLeft] = [0, 2, 6].map(rimOf);
-      ctx.globalAlpha = scene.boardFrame ? 1 : PREVIEW_OPACITY;
+      ctx.globalAlpha = scene.boardFrame ? 1 : opacities.preview;
       ctx.strokeStyle = colors.green;
-      frameAround(ctx, { left: topLeft.left, top: topLeft.top, right: topRight.right, bottom: bottomLeft.bottom }, 3 * scale, dpr);
+      frameAround(ctx, { left: topLeft.left, top: topLeft.top, right: topRight.right, bottom: bottomLeft.bottom }, m.frame * scale, dpr);
     }
 
     blocks.forEach((block, index) => {
@@ -334,20 +341,20 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
       ctx.strokeStyle = colors.grid;
       for (let i = 0; i <= 3; i++) {
         const at = (i * CELL + (i === 3 ? -0.5 : 0.5)) * scale;
-        rule(ctx, x + at, y, x + at, y + BLOCK * scale, scale, dpr);
-        rule(ctx, x, y + at, x + BLOCK * scale, y + at, scale, dpr);
+        rule(ctx, x + at, y, x + at, y + BLOCK * scale, m.grid * scale, dpr);
+        rule(ctx, x, y + at, x + BLOCK * scale, y + at, m.grid * scale, dpr);
       }
 
       for (const ring of scene.rings) {
         if (ring.block !== block || ring.alpha <= 0) continue;
         ctx.globalAlpha = ring.alpha;
         ctx.strokeStyle = colors[ring.side];
-        ctx.lineWidth = 2 * scale;
+        ctx.lineWidth = m.ring * scale;
         ctx.beginPath();
         ctx.arc(
           x + (ring.index % 3 + 0.5) * unit,
           y + (Math.floor(ring.index / 3) + 0.5) * unit,
-          RING * scale,
+          m.ringRadius * scale,
           0,
           Math.PI * 2,
         );
@@ -358,7 +365,7 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
           ctx.arc(
             x + (ring.index % 3 + 0.5) * unit,
             y + (Math.floor(ring.index / 3) + 0.5) * unit,
-            INNER * scale,
+            m.innerRadius * scale,
             0,
             Math.PI * 2,
           );
@@ -374,23 +381,23 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
         const at = (horizontal ? Math.floor(first / 3) : first) * unit + unit / 2;
         ctx.globalAlpha = line.alpha;
         ctx.strokeStyle = colors[line.side];
-        if (horizontal) rule(ctx, x, y + at, x + BLOCK * scale, y + at, 3 * scale, dpr);
-        else rule(ctx, x + at, y, x + at, y + BLOCK * scale, 3 * scale, dpr);
+        if (horizontal) rule(ctx, x, y + at, x + BLOCK * scale, y + at, m.line * scale, dpr);
+        else rule(ctx, x + at, y, x + at, y + BLOCK * scale, m.line * scale, dpr);
       }
 
       // 绿框 3 宽，贴在宫格外圈网格线的外侧，内侧与网格线的外缘重合。悬停预览的绿框（这一步落完之后允许落子的宫格）同一位置，半透明
-      const edge = rim(x, y, BLOCK * scale, scale, dpr);
+      const edge = rim(x, y, BLOCK * scale, m.grid * scale, dpr);
       if (scene.frames.includes(block) || (scene.previewFrames || []).includes(block)) {
-        ctx.globalAlpha = scene.frames.includes(block) ? 1 : PREVIEW_OPACITY;
+        ctx.globalAlpha = scene.frames.includes(block) ? 1 : opacities.preview;
         ctx.strokeStyle = colors.green;
-        frameAround(ctx, edge, 3 * scale, dpr);
+        frameAround(ctx, edge, m.frame * scale, dpr);
       }
       // 优势边框压在宫格外圈的网格线上，里外各超出 1，有没有绿框都在同一位置。
       // 画在绿框之后，盖住绿框最里侧的 1：绿框与优势边框（含预览、闪烁的）都看得见
       const border = scene.borders[block];
       if (border && border.alpha > 0) {
         ctx.strokeStyle = colors[border.side];
-        borderOn(ctx, edge, scale, dpr, border.alpha);
+        borderOn(ctx, edge, m.borderReach * scale, dpr, border.alpha);
       }
 
       // 标出的每一步：自己选的着和它引起的连锁反应落子的格子铺一层琥珀色的底色，盖在棋子、边框之上。
@@ -400,14 +407,14 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
       if (tinted.length) {
         ctx.fillStyle = colors.guide;
         for (const pos of tinted) {
-          ctx.globalAlpha = fading && fading.has(pos) ? GUIDE_OPACITY * PREVIEW_OPACITY : GUIDE_OPACITY;
+          ctx.globalAlpha = fading && fading.has(pos) ? opacities.guide * opacities.preview : opacities.guide;
           const index = pos % Game.CELLS_PER_BLOCK;
           ctx.fillRect(x + (index % 3) * unit, y + Math.floor(index / 3) * unit, unit, unit);
         }
         ctx.globalAlpha = 1;
       }
 
-      if (scene.guide) highlight(ctx, scene.guide, block, x, y, unit, scale, dpr, colors.guide);
+      if (scene.guide) highlight(ctx, scene.guide, block, x, y, unit, scale, dpr, colors.guide, m, opacities.guide);
     });
     ctx.globalAlpha = 1;
   }
@@ -421,6 +428,9 @@ function scene(info, marks, guide = null, plays = null, certain = null, after = 
     GUIDE_OPACITY,
     CERTAIN_OPACITY,
     MARGIN,
+    METRICS,
+    OPACITIES,
+    DEFAULT_OPTIONS,
     scene,
     draw,
   };
