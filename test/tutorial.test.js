@@ -495,7 +495,7 @@ test('进度：讲过的记下版本；文字更新过的、后来新增的要�
   const progress = exploring();
   const saved = Tutorial.record(progress, { seen: true, topics: { first: 1 } });
   assert.equal(saved.seen, true);
-  assert.deepEqual(saved, { seen: true, topics: { first: 1, target: 1, preview: 1 }, explore: null });
+  assert.deepEqual(saved, { seen: true, topics: { first: 1, target: 1, preview: 2 }, explore: null });
   // 记录齐全、版本都不低：不用补
   const complete = { seen: true, topics: Object.fromEntries(Tutorial.TOPICS.map((topic) => [topic.id, topic.version])) };
   assert.deepEqual(Tutorial.outdated(complete), []);
@@ -596,7 +596,7 @@ test('只有自己探索途中记下那一局；其余阶段、普通对局与�
   const progress = exploring();
   const previous = { seen: false, topics: { first: 1, target: 1 } };
   assert.deepEqual(Tutorial.record(progress, previous, placed), {
-    seen: false, topics: { first: 1, target: 1, preview: 1 }, explore: placed,
+    seen: false, topics: { first: 1, target: 1, preview: 2 }, explore: placed,
   });
   // 欢迎页：上次探索到一半的那一局原样留着（等着人点“接着上次那一局”）；别的值不像是着一局的清掉
   const welcome = Tutorial.start(played);

@@ -113,6 +113,171 @@ test('开局第一手不画绿框；之后绿框围着允许落子的宫格', ()
   assert.deepEqual(Render.scene(anywhere, []).frames, []);
 });
 
+test('悬停预览的绿框：这一步连同连锁反应落完之后允许落子的宫格，半透明；与现在的绿框重合时不另画', () => {
+  // 棋盘上只有第 4 宫正中一颗红子（上一手下的）：现在只能在第 4 宫落子，绿框在第 4 宫
+  const one = [EMPTY, EMPTY, EMPTY, EMPTY, RED, EMPTY, EMPTY, EMPTY, EMPTY];
+  const info = Game.analyze(boardWith([null, null, null, null, one], 40));
+  assert.deepEqual(Render.scene(info, []).frames, [4]);
+  // 没有预览（null、不传都一样）
+  assert.deepEqual([Render.scene(info, []).previewFrames, Render.scene(info, []).previewBoardFrame], [[], false]);
+  assert.deepEqual([Render.scene(info, [], null, null, null, null).previewFrames, Render.scene(info, [], null, null, null, null).previewBoardFrame], [[], false]);
+
+  // 落完之后轮到对方在第 2 宫落子
+  const toBlock2 = { gameOver: false, placed: 6, allowed: 2, turn: BLUE };
+  const preview = Render.scene(info, [], null, null, null, toBlock2);
+  assert.deepEqual([preview.frames, preview.boardFrame], [[4], false]);
+  assert.deepEqual([preview.previewFrames, preview.previewBoardFrame], [[2], false]);
+
+  // 落完之后可以任意落子：预览的绿框围着整个棋盘，现在的绿框照旧
+  const anywhere = { gameOver: false, placed: 6, allowed: ANY_BLOCK, turn: BLUE };
+  const wide = Render.scene(info, [], null, null, null, anywhere);
+  assert.deepEqual([wide.frames, wide.boardFrame], [[4], false]);
+  assert.deepEqual([wide.previewFrames, wide.previewBoardFrame], [[], true]);
+
+  // 与现在的绿框重合：不另画（同一宫格，或同样是整个棋盘）
+  assert.deepEqual(Render.scene(info, [], null, null, null, { ...toBlock2, allowed: 4 }).previewFrames, []);
+  const boardNow = Game.analyze(boardWith([NO_LINES], 0));
+  assert.equal(boardNow.allowed, ANY_BLOCK);
+  assert.equal(Render.scene(boardNow, [], null, null, null, anywhere).previewBoardFrame, false);
+
+  // 这一步落完对局就结束：没有预览的绿框
+  assert.deepEqual([Render.scene(info, [], null, null, null, { ...toBlock2, gameOver: true }).previewFrames,
+    Render.scene(info, [], null, null, null, { ...anywhere, gameOver: true }).previewBoardFrame], [[], false]);
+
+  // 与 chain.js 连起来：下在 13 之后该在第 4 宫落子；悬停在第 36 格（第 4 宫的第 0 格），落完之后对方在第 0 宫落子
+  const state = Game.createGame();
+  Game.place(state, 13);
+  const chained = Render.scene(Game.analyze(state), [], null, null, null, Chain.after(state, 36));
+  assert.deepEqual([chained.frames, chained.previewFrames], [[4], [0]]);
+
+  // draw：预览的绿框与绿框同一位置、同一粗细，不透明度是预览的。宫格按顺序画：第 2 宫在前，第 4 宫在后
+  const painter = fakeContext(1072, 308);
+  Render.draw(painter.ctx, preview, BOARD_VIEW, COLORS);
+  assert.deepEqual(painter.of('strokeRect').filter((call) => call.style === '#green').map((call) => [call.args, call.alpha, call.width]), [
+    [[382.5, 2.5, 153, 153], PREVIEW, 3], [[192.5, 192.5, 153, 153], 1, 3],
+  ]);
+  // 整个棋盘外围的预览绿框
+  const none = { rings: [], lines: [], borders: new Array(10).fill(null), frames: [] };
+  const outer = fakeContext(1072, 308);
+  Render.draw(outer.ctx, { ...none, previewBoardFrame: true }, BOARD_VIEW, COLORS);
+  assert.deepEqual(outer.of('strokeRect').map((call) => [call.args, call.style, call.alpha]), [[[2.5, 2.5, 533, 533], '#green', PREVIEW]]);
+  assert.equal(outer.calls[outer.calls.length - 1].alpha, 1, '画完之后不留半透明');
+
+  // 页面：悬停的那一步和它引起的连锁反应落完之后的局面交给 scene；接下来轮到的一方写在执子方旁边
+  const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
+  const setHover = app.slice(app.indexOf('function setHover(pos)'), app.indexOf('function handlePointerMove('));
+  assert.ok(setHover.includes('hoverAfter = hoverMoves ? Chain.after(state, pos) : null;'), 'setHover does not work out the position after the preview');
+  assert.ok(setHover.indexOf('hoverAfter =') < setHover.indexOf('paint();'));
+  for (const call of ['paint();', 'updateInfo();', 'fitInfo();']) assert.ok(setHover.includes(call), `setHover does not say “${call}”`);
+  assert.ok(app.includes('Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo)'));
+  assert.ok(app.includes('const coming = undo ? undo.after.turn'));
+  assert.ok(app.includes('(!review && hoverAfter && !hoverAfter.gameOver) ? hoverAfter.turn : null;'));
+  assert.ok(app.includes('nextEl.hidden = coming === null;'));
+  assert.ok(app.includes("nextEl.textContent = coming === Game.RED ? t('next-red') : t('next-blue');"));
+  assert.ok(app.includes('extraEl.hidden = forecastEl.hidden && nextEl.hidden;'));
+  // 那一行两项一起按放不放得下缩小
+  assert.ok(app.includes("extraEl.style.setProperty('--fit', String(beside >= FORECAST_MIN ? Math.min(1, beside) : Math.min(1, whole)));"));
+  const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'index.html'), 'utf8');
+  assert.ok(page.includes('<span class="turn-extra" id="turn-extra" hidden><span id="forecast" hidden></span><span id="next" hidden></span></span>'), 'the page does not hold the two translucent items in one row');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /#next \{[^}]*opacity: 0\.55;/);
+  assert.match(css, /#next\[hidden\] \{\s*display: none;/);
+  assert.match(css, /\.turn-extra \{[^}]*flex: none;/);
+  assert.match(css, /\.turn-extra\[hidden\] \{\s*display: none;/);
+});
+
+test('悔棋的预览：将失效的子、连线、优势边框与底色变淡；预览悔棋之后的绿框与最后一子的双环', () => {
+  // 第 4 宫只差 44 一格：红方刚下在 38，连成一线（第 0 条）、第 4 宫成为优势宫格、生成终极子 85。
+  // 悔棋就是撤掉这一手：38 与 85 两颗子、那条线、第 4 宫的边框、38 上的底色都会消失，最后一颗子还是 38
+  const info = Game.analyze(boardWith([null, null, null, null, [RED, RED, RED, RED, EMPTY, BLUE, RED, BLUE, BLUE]], 38));
+  assert.deepEqual(info.allowed, 2);
+  const fade = {
+    pos: new Set([38, REGULAR_CELLS + 4]),
+    lines: [{ block: 4, index: 0, side: RED }],
+    borders: new Set([4]),
+    tint: new Set([38]),
+  };
+  const after = { gameOver: false, placed: 7, allowed: 0, turn: RED };
+  const plays = [{ move: 38, chain: [38] }];
+  const scene = Render.scene(info, [], null, plays, null, null, { fade, after, last: 38 });
+
+  // 失效的两颗子变淡（38 还是标出的双环，双环跟着变淡），预览里 38 再画一圈半透明的双环（盖在它上面）
+  const ring = (block, index) => scene.rings.filter((item) => item.block === block && item.index === index);
+  assert.deepEqual(ring(4, 2), [
+    { block: 4, index: 2, side: RED, alpha: PREVIEW, double: true },
+    { block: 4, index: 2, side: RED, alpha: PREVIEW, double: true },
+  ]);
+  assert.deepEqual(ring(9, 4), [{ block: 9, index: 4, side: RED, alpha: PREVIEW, double: false }]);
+  // 没有失效的子照旧
+  assert.deepEqual(ring(4, 0), [{ block: 4, index: 0, side: RED, alpha: 1, double: false }]);
+  // 失效的连线与优势边框变淡；不经过 38 的那条线（36、39、42）悔棋之后还在，照旧
+  assert.deepEqual(scene.lines, [
+    { block: 4, index: 0, side: RED, alpha: PREVIEW },
+    { block: 4, index: 3, side: RED, alpha: 1 },
+  ]);
+  assert.deepEqual(scene.borders[4], { side: RED, alpha: PREVIEW });
+  // 现在的绿框照旧，悔棋之后允许落子的宫格画预览的绿框
+  assert.deepEqual([scene.frames, scene.boardFrame, scene.previewFrames, scene.previewBoardFrame], [[2], false, [0], false]);
+  // 底色是标出的那一手的，其中要撤销的画得更淡
+  assert.deepEqual(scene.tint, [38]);
+  assert.deepEqual(scene.tintFade, [38]);
+  // 没有悔棋预览时没有这些（底色照常，也没有多画的半透明双环）
+  assert.deepEqual(Render.scene(info, [], null, plays).tintFade, null);
+  assert.equal(Render.scene(info, [], null, plays).rings.filter((item) => item.block === 4 && item.index === 2).length, 1);
+
+  // draw：两圈双环（一圈变淡的、一圈预览的）都在 38 上，底色按预览的透明度变淡；预览的绿框半透明
+  const painter = fakeContext(1072, 308);
+  Render.draw(painter.ctx, scene, BOARD_VIEW, { ...COLORS, guide: '#guide' });
+  // 第 4 宫左上角在 (194, 194)：38 是它的第 2 格，中心在 (319, 219)
+  const at38 = painter.rings().filter((call) => call.path[0][1] === 319 && call.path[0][2] === 219);
+  assert.deepEqual(at38.map((call) => [call.path[0][3], call.style, call.alpha]), [
+    [15, '#red', PREVIEW], [Render.INNER, '#red', PREVIEW], [15, '#red', PREVIEW], [Render.INNER, '#red', PREVIEW],
+  ]);
+  assert.deepEqual(painter.of('fillRect').map((call) => [call.args, call.style, call.alpha]), [
+    [[294, 194, 50, 50], '#guide', Render.GUIDE_OPACITY * PREVIEW],
+  ]);
+  assert.deepEqual(painter.of('strokeRect').filter((call) => call.style === '#green').map((call) => [call.args, call.alpha, call.width]), [
+    [[2.5, 2.5, 153, 153], PREVIEW, 3],        // 第 0 宫：预览的绿框
+    [[382.5, 2.5, 153, 153], 1, 3],            // 第 2 宫（上一手落在第 2 格）：现在的绿框
+  ]);
+  // 第 4 宫变淡的优势边框
+  assert.deepEqual(painter.of('strokeRect').filter((call) => call.style === '#red').map((call) => [call.args, call.alpha, call.width]), [
+    [[194, 194, 150, 150], PREVIEW, 2],
+  ]);
+
+  // 悔棋之后可以任意落子：预览的绿框围着整个棋盘；全撤光（last 为 -1）没有预览的双环
+  const wide = Render.scene(info, [], null, plays, null, null, { fade, after: { ...after, allowed: ANY_BLOCK }, last: -1 });
+  assert.deepEqual([wide.previewFrames, wide.previewBoardFrame], [[], true]);
+  assert.equal(wide.rings.filter((item) => item.block === 4 && item.index === 2).length, 1);
+
+  // 悔棋进行中的闪烁：灭的那一拍，将失效的子、连线、优势边框都不画（其余变化要等闪烁结束），底色照旧
+  const blinkFade = { pos: fade.pos, lines: fade.lines, borders: fade.borders };
+  const off = Render.scene(info, [], null, plays, null, null, { fade: blinkFade, fadeAlpha: 0 });
+  const offRing = (block, index) => off.rings.filter((item) => item.block === block && item.index === index);
+  assert.deepEqual(offRing(4, 2), [{ block: 4, index: 2, side: RED, alpha: 0, double: true }]);
+  assert.deepEqual(offRing(9, 4), [{ block: 9, index: 4, side: RED, alpha: 0, double: false }]);
+  assert.deepEqual(off.lines, [
+    { block: 4, index: 0, side: RED, alpha: 0 },
+    { block: 4, index: 3, side: RED, alpha: 1 },
+  ]);
+  assert.deepEqual(off.borders[4], { side: RED, alpha: 0 });
+  assert.deepEqual([off.frames, off.previewFrames], [[2], []]);
+  assert.equal(off.tintFade, null);
+  const offPainter = fakeContext(1072, 308);
+  Render.draw(offPainter.ctx, off, BOARD_VIEW, { ...COLORS, guide: '#guide' });
+  assert.deepEqual(offPainter.of('strokeRect').filter((call) => call.style === '#green').map((call) => [call.args, call.alpha]), [
+    [[382.5, 2.5, 153, 153], 1],
+  ]);
+  assert.deepEqual(offPainter.of('strokeRect').filter((call) => call.style === '#red'), []);
+  assert.equal(offPainter.rings().filter((call) => call.path[0][1] === 319 && call.path[0][2] === 219).length, 0);
+  assert.deepEqual(offPainter.of('fillRect').map((call) => [call.args, call.style, call.alpha]), [
+    [[294, 194, 50, 50], '#guide', Render.GUIDE_OPACITY],
+  ]);
+  // 亮的那一拍照旧：与没有悔棋预览时一样
+  assert.deepEqual(Render.scene(info, [], null, plays, null, null, { fade: blinkFade, fadeAlpha: 1 }).rings,
+    Render.scene(info, [], null, plays).rings);
+});
+
 test('对局结束后不画绿框，已有的棋子、连线、优势边框照画', () => {
   const state = boardWith(new Array(10).fill(NO_LINES), 80);
   const info = Game.analyze(state);
@@ -375,10 +540,16 @@ test('标出的几步画成双环、铺琥珀色底色（同一方连着选的�
   assert.equal(plain.rings().length, 14);
   assert.equal(board.rings().length, 15);
 
-  // 页面把标出的几步交给 scene：由这一局到此刻为止的每一手算出来（同一方连着选的每一步），摆出来的局面要等玩家动手之后
+  // 页面把标出的几步交给 scene：由这一局到此刻为止的每一手算出来（同一方连着选的每一步），摆出来的局面要等玩家动手之后。
+  // 悔棋之后只把最后一颗子画成双环（plays 是那一步），鼠标悬停在「悔棋」按钮上时再带上悔棋的预览（undo）
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
-  assert.ok(app.includes('Render.scene(view, marks(), panel, streak(), certain)'), 'app.js does not pass streak() to scene');
+  assert.ok(app.includes('Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo)'), 'app.js does not pass the marked steps and the undo preview to scene');
   assert.ok(app.includes('history.length > historyBase ? Chain.streak(history, historyBase) : []'), 'app.js does not compute the marked steps from the history');
+  assert.ok(app.includes('Chain.undoAt(moves, computerSide() || Game.EMPTY, historyBase)'), 'app.js does not find the undo point');
+  assert.ok(app.includes("btnUndo.addEventListener('pointerenter'"), 'app.js does not wire the undo hover preview');
+  assert.ok(app.includes("const plays = undid && moves.length ? [{ move: moves[moves.length - 1], chain: [] }] : streak();"), 'app.js does not mark the last piece with a double ring after an undo');
+  assert.ok(app.includes('fade: undoBlink.fade, after: null, last: -1, fadeAlpha: undoBlink.on ? 1 : 0'), 'app.js does not blink the doomed content while the undo is under way');
+  assert.ok(app.includes('function landUndo()') && app.includes('undoBlink.frame = requestAnimationFrame(advanceUndoBlink)'), 'app.js does not land the undo after the blink');
   for (const call of ['put(pos);', 'freshBoard();', 'history = settings.game.slice();', 'history = prepared.slice();', 'historyBase = history.length;']) {
     assert.ok(app.includes(call), `app.js does not say “${call}” any more`);
   }

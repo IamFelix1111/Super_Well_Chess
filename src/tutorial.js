@@ -36,7 +36,7 @@
     { id: 'draw', version: 1, docs: { rules: ['五.3'] }, act: 'show' },
     { id: 'forced', version: 1, docs: { interface: ['三.1'] }, act: 'prompt' },
     { id: 'chain', version: 1, docs: { interface: ['三.2', '三.3', '三.4', '三.5'] }, act: 'prompt' },
-    { id: 'preview', version: 1, docs: { interface: ['三.3'] }, act: 'show' },
+    { id: 'preview', version: 2, docs: { interface: ['三.3'] }, act: 'show' },
   ];
   // 一局里可能遇不到、需要补的 8 种（面板上“已遇到 n / 8”数的就是它们）
   const COUNTED = ['free', 'advantage', 'ultimate-advantage', 'final-phase', 'scoring', 'draw', 'forced', 'chain'];

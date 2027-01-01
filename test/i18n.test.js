@@ -225,3 +225,15 @@ test('每种语言有一份应用清单，名称与说明取自文字表', () =>
   assert.ok(read('src/index.html').includes('<link rel="manifest" href="manifest.webmanifest">'));
   assert.ok(read('src/app.js').includes('`manifest.${lang}.webmanifest`'));
 });
+
+test('悬停预览里接下来轮到的一方：“→ ”加上这一种语言里对那一方的叫法，红蓝各一条', () => {
+  for (const lang of LANGS) {
+    for (const side of ['red', 'blue']) {
+      const text = MESSAGES[lang.code][`next-${side}`];
+      assert.ok(text.startsWith('→ '), `${lang.code} ${side}: ${text}`);
+      assert.deepEqual(placeholders(text), [], `${lang.code} ${side}: no placeholder`);
+      assert.ok(text.length > 2, `${lang.code} ${side}`);
+    }
+    assert.notEqual(MESSAGES[lang.code]['next-red'], MESSAGES[lang.code]['next-blue'], lang.code);
+  }
+});

@@ -258,3 +258,74 @@ test('同一方连着选的几步：一方下完一步，连锁反应过后又�
   assert.ok(runs > 100 && longest >= 3, `these games contain runs of moves by the same side (${runs}, longest ${longest})`);
   assert.ok(reviewed > 500, `the prepared-position and review forms were checked (${reviewed})`);
 });
+
+test('悬停预览之后的局面（after）：与把这一串落子按先后落下去得到的局面相同；不合法的位置返回 null', () => {
+  let checked = 0;
+  let ended = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    const random = mulberry32(seed);
+    const state = Game.createGame();
+    for (;;) {
+      const info = Game.analyze(state);
+      if (info.gameOver) break;
+      for (const pos of info.legal) {
+        const replayed = Game.createGame();
+        replayed.board = state.board.slice();
+        replayed.lastPos = state.lastPos;
+        for (const move of Chain.chain(state, pos)) Game.place(replayed, move.pos);
+        const after = Chain.after(state, pos);
+        assert.deepEqual(after, Game.analyze(replayed), `seed ${seed}: 下在 ${pos} 之后`);
+        if (after.gameOver) ended += 1;
+        checked += 1;
+      }
+      // 不合法的位置：没有预览
+      const illegal = Array.from({ length: Game.CELLS }, (_, pos) => pos).find((pos) => !info.legal.includes(pos));
+      assert.equal(Chain.after(state, illegal), null);
+      Game.place(state, info.legal[Math.floor(random() * info.legal.length)]);
+    }
+  }
+  assert.ok(checked > 2000, `checked ${checked} hovered moves`);
+  assert.ok(ended > 0, 'some hovered moves end the game');
+});
+
+test('悔棋撤到哪：双人对弈是最近一手自己选的着；人机对弈是自己最近的一手，连它之后电脑下的都撤掉', () => {
+  // 一整局随机对局：悔棋点就是最后一步自己选的着（连同它引起的连锁反应），撤掉之后轮到那一手下之前的一方
+  let games = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    const random = mulberry32(seed);
+    const moves = [];
+    const state = Game.createGame();
+    for (;;) {
+      const info = Game.analyze(state);
+      if (info.gameOver) break;
+      moves.push(info.legal[Math.floor(random() * info.legal.length)]);
+      Game.place(state, moves[moves.length - 1]);
+    }
+    games += 1;
+    const at = Chain.undoAt(moves);
+    assert.ok(at, `seed ${seed}: 没有可撤的着`);
+    const steps = Chain.steps(moves);
+    const last = steps[steps.length - 1];
+    assert.equal(at.at, last.index, `seed ${seed}: 撤到最近一手自己选的着之前`);
+    assert.equal(at.side, at.at % 2 === 0 ? RED : BLUE, `seed ${seed}: 撤掉的是当时执子的一方`);
+    const kept = Game.createGame();
+    for (const pos of moves.slice(0, at.at)) Game.place(kept, pos);
+    assert.equal(Game.analyze(kept).turn, at.side, `seed ${seed}: 悔棋之后又轮到被撤掉的那一方`);
+    // 人机对弈（电脑执蓝）：撤到红方最近一手自己选的着，电脑刚下的一手（含连锁）一起撤掉
+    const human = [...steps].reverse().find((step) => step.side === RED);
+    const humanAt = Chain.undoAt(moves, BLUE);
+    if (human) {
+      assert.equal(humanAt.at, human.index);
+      assert.equal(humanAt.side, RED);
+    } else {
+      assert.equal(humanAt, null);
+    }
+  }
+  assert.ok(games >= 8, `played ${games} games`);
+
+  // 还没有可撤的着；人机对弈里自己还没下过（电脑执红先下了）；摆好的局面不算
+  assert.equal(Chain.undoAt([]), null);
+  assert.equal(Chain.undoAt([40], RED), null);
+  assert.deepEqual(Chain.undoAt([40]), { at: 0, side: RED });
+  assert.equal(Chain.undoAt([40], EMPTY, 1), null);
+});

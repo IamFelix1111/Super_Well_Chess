@@ -4,7 +4,8 @@
  *
  * 规则（game.js）只回答“现在哪些位置可以落子”。只剩一个合法位置时，界面替玩家把这一手
  * 自动下掉；它下完若又只剩一个合法位置，就接着下。这一连串的强制落子就是狭义连锁反应，
- * 悬停预览、闪烁与自动落子、点击跳过都建立在 chain() 之上。
+ * 悬停预览、闪烁与自动落子、点击跳过都建立在 chain() 之上；after() 给出这一串落完之后的局面，悬停预览据此显示
+ * 接下来的绿框和执子方。
  * plays() 和 lastPlay() 反过来从一局的着法里分出每一步（一次自己选的着，连同它引起的连锁反应），回顾棋局按它翻；
  * streak() 取出结尾连着由同一方选的几步，界面上标出的就是这几步。
  */
@@ -82,6 +83,18 @@
   }
 
   /**
+   * 下在 pos、连锁反应落完之后的局面（Game.analyze 的结果）：轮到谁、允许落子的宫格、对局是否结束。
+   * 悬停预览据此显示接下来的绿框和执子方。pos 不合法时返回 null。
+   */
+  function after(state, pos) {
+    const moves = chain(state, pos);
+    if (!moves.length) return null;
+    let current = state;
+    for (const move of moves) current = Game.applied(current, move.pos, move.side);
+    return Game.analyze(current);
+  }
+
+  /**
    * 一局分成的每一步：一步是一次自己选的着（不是自动落下的强制落子），连同它引起的连锁反应。
    * moves 是这一局到此刻为止每一手的位置，按先后排（自动落下的强制落子也在内）。
    * 返回 [{ move, chain }]，按先后排：move 是那一手的位置；chain 是它落下的格子，即那一手本身和它之后一连串的强制落子。
@@ -138,5 +151,25 @@
     return run;
   }
 
-  return { chain, plays, lastPlay, streak };
+  /**
+   * 悔棋撤到哪一手：双人对弈是最近一手自己选的着（连同它引起的连锁反应，以及之后的一切）；
+   * 人机对弈（computerSide 不是 EMPTY）是玩家最近一手自己选的着，连同它的连锁反应和之后电脑下的那一步（及它的连锁反应）。
+   * 返回 { at, side }：at 是要保留的着法数（moves.slice(0, at) 就是悔棋之后的着法），side 是撤掉的那一手自己选的着的一方；
+   * 没有可撤的（还没落子，或人机对弈里自己还没下过）返回 null。
+   * moves 的第 from 手之前选的着不算（那是摆好的局面）；悔棋在引导里没有，但口径与 streak 一致。
+   */
+  function undoAt(moves, computerSide = Game.EMPTY, from = 0) {
+    const list = steps(moves).filter((step) => step.index >= from);
+    if (!list.length) return null;
+    if (computerSide === Game.EMPTY) {
+      const last = list[list.length - 1];
+      return { at: last.index, side: last.side };
+    }
+    for (let k = list.length - 1; k >= 0; k--) {
+      if (list[k].side !== computerSide) return { at: list[k].index, side: list[k].side };
+    }
+    return null;
+  }
+
+  return { chain, after, plays, steps, lastPlay, streak, undoAt };
 });

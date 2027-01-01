@@ -23,16 +23,20 @@ test('窄窗口的分档：样式表里写的每一档，app.js 都会试到', (
 test('第一档起两个菜单只留图标，第三档起箭头也省掉；前两档留着箭头', () => {
   const text = read('styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const body = (selector, level) => new RegExp(`#toolbar\\[data-compact~="${level}"\\]${selector} \\{([^}]*)\\}`).exec(text)[1];
-  // 一档比一档紧：工具栏的间距与留白、菜单的留白（后面几档没有再收紧的就沿用前面的）
+  // 一档比一档紧：工具栏的间距与留白、菜单的留白（后面几档没有再收紧的就沿用前面的）。
+  // 最窄的一档再紧一档（字号 10.5 px），「悔棋」在那里也只留图标
   const gaps = { 1: body('', 1).match(/gap: (\d+)px;/)[1], 2: body('', 2).match(/gap: (\d+)px;/)[1], 3: body('', 3).match(/gap: (\d+)px;/)[1] };
   assert.deepEqual(Object.values(gaps).map(Number), [6, 4, 2]);
   assert.deepEqual([1, 2, 3, 4].map((level) => Number(body('', level).match(/padding: 0 (\d+)px;/)[1])), [10, 6, 4, 3]);
-  assert.deepEqual([1, 2, 3, 4].map((level) => Number(body(' .menu-face', level).match(/padding: 0 (\d+)px;/)[1])), [8, 6, 5, 3]);
-  assert.deepEqual([1, 2, 4].map((level) => Number(body(' .button', level).match(/font-size: (\d+)px;/)[1])), [13, 12, 11]);
+  assert.deepEqual([1, 2, 3, 4].map((level) => Number(body(' .menu-face', level).match(/padding: 0 (\d+)px;/)[1])), [8, 6, 5, 2]);
+  assert.deepEqual([1, 2, 4].map((level) => Number(body(' .button', level).match(/font-size: (\d+(?:\.\d+)?)px;/)[1])), [13, 12, 10.5]);
   const hidden = (selector, level) => new RegExp(`#toolbar\\[data-compact~="${level}"\\] ${selector} \\{\\s*display: none;`).test(text);
   assert.ok(hidden('.menu-name', 1));
   assert.ok(hidden('.menu-caret', 3));
   assert.ok(!hidden('.menu-caret', 1) && !hidden('.menu-caret', 2));
+  // 最窄的一档：「悔棋」也只留图标
+  assert.ok(hidden('#undo-label', 4));
+  assert.ok(!hidden('#undo-label', 3));
 });
 
 test('分档不按窗口宽度定：工具栏、按钮和菜单的规则都不在按宽度的条件里', () => {

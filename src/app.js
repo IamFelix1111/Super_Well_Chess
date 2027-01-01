@@ -68,8 +68,14 @@
   const gainBlueEl = document.getElementById('gain-blue');
   const turnEl = document.getElementById('turn');
   const forecastEl = document.getElementById('forecast');
+  // 执子方旁边半透明的那一行：必然的结果、悬停预览里接下来轮到的一方
+  const extraEl = document.getElementById('turn-extra');
+  const nextEl = document.getElementById('next');
   const btnNew = document.getElementById('btn-new');
   const btnRotate = document.getElementById('btn-rotate');
+  const btnUndo = document.getElementById('btn-undo');
+  // 「悔棋」按钮的文字在它里面那个 span 上：窗口最窄的一档里按钮只显示图标
+  const undoLabelEl = document.getElementById('undo-label');
   const btnTheme = document.getElementById('btn-theme');
   const btnTutorial = document.getElementById('btn-tutorial');
   const langSelect = document.getElementById('lang-select');
@@ -137,6 +143,15 @@
   let hoverPos = -1;
   // 悬停预览的狭义连锁反应：这一手与之后一连串的强制落子
   let hoverMoves = null;
+  // 悬停的这一手和它引起的连锁反应落完之后的局面：预览的绿框、接下来轮到谁从这里来
+  let hoverAfter = null;
+  // 鼠标悬停在「悔棋」按钮上：棋盘上预览悔掉这一手之后的样子（失效的内容变淡、预览绿框、最后一子、−n、轮到谁）
+  let undoHover = false;
+  // 悔棋之后：不标原来的那几步，只把最后一颗子画成双环；落下下一手就恢复原来的标法
+  let undid = false;
+  // 悔棋进行中的闪烁：点了「悔棋」之后，要失效的子、连线、优势边框一起闪烁（亮、灭、亮、灭、亮），
+  // 其余的变化（底色、绿框、最后一子的双环、分数与执子方）在闪烁结束后一次画出
+  let undoBlink = null;
   // 用来跳过连锁反应的那一下点击，不再当作落子
   let skipClick = false;
   // 上一次布局的换边与格子大小，用来判断格子是否移位
@@ -183,11 +198,12 @@
     return !lesson.queue.length && (lesson.stage === 'basic' || lesson.stage === 'explore');
   }
 
-  /** 落一子，并记下它的位置 */
+  /** 落一子，并记下它的位置；悔棋之后那一次特殊的标法（只有最后一颗子画双环）到此为止 */
   function put(pos) {
     Game.place(state, pos);
     moves.push(pos);
     history.push(pos);
+    undid = false;
   }
 
   /** 从空的一局开始 */
@@ -196,6 +212,8 @@
     moves = [];
     history = [];
     historyBase = 0;
+    undid = false;
+    cancelUndoBlink();
     // 回顾的是刚下完的那一局：换了局面就不回顾了
     closeReview();
   }
@@ -286,14 +304,54 @@
     return free;
   }
 
+  /**
+   * 悔棋的预览：鼠标悬停在「悔棋」按钮上时，棋盘上预览悔掉这一手之后的样子。
+   *   fade   要失效的内容：pos 将消失的格子（含将消失的终极子）、lines 将消失的连线、borders 优势将消失的宫格、tint 要撤销的底色格子
+   *   after  悔棋之后的局面（链锁完、轮到谁、允许落子的宫格）
+   *   last   悔棋之后最后一颗子的位置（连锁反应的最后一颗强制落子；没有连锁就是自己选的那一颗；全撤光时 -1）
+   * 不能悔棋时返回 null（见 chain.js 的 undoAt）。
+   */
+  function undoPreview() {
+    const at = Chain.undoAt(moves, computerSide() || Game.EMPTY, historyBase);
+    if (!at) return null;
+    const undoState = Tutorial.replayMoves(moves.slice(0, at.at)) || Game.createGame();
+    const after = Game.analyze(undoState);
+    const fade = { pos: new Set(), lines: [], borders: new Set(), tint: new Set() };
+    // 失效的着法从撤到的局面起重放一遍，每一步带来的子、线、终极子与优势边框就是将要消失的内容
+    let current = undoState;
+    let pos = at.at;
+    while (pos < moves.length) {
+      const steps = Chain.chain(current, moves[pos]);
+      for (const move of steps) {
+        fade.pos.add(move.pos);
+        fade.tint.add(move.pos);
+        if (move.ultimateBlock >= 0) {
+          fade.pos.add(Game.REGULAR_CELLS + move.ultimateBlock);
+          fade.borders.add(move.ultimateBlock);
+        }
+        if (move.ultimateOwner !== Game.EMPTY) fade.borders.add(Game.ULTIMATE_BLOCK);
+        for (const line of move.lines) fade.lines.push(line);
+        current = Game.applied(current, move.pos, move.side);
+      }
+      pos += steps.length;
+    }
+    return { fade, after, last: at.at > 0 ? moves[at.at - 1] : -1 };
+  }
+
   function paint() {
     // 像素密度可能变了而画布的 CSS 尺寸没变（窗口挪到缩放比例不同的屏幕上），每次绘制前都核对像素数
     for (const surface of surfaces) fit(surface);
     // 规则引导进行时，面板要指出的格子与宫格高亮；标出的几步（同一方连着下的每一步）自己选的着画成双环，它和它引起的连锁反应铺琥珀色底色。
-    // 回顾棋局时画面是翻到的那一步，标出的几步也是到那一步为止的。两者都带上必然的结果（certain）
+    // 回顾棋局时画面是翻到的那一步，标出的几步也是到那一步为止的。两者都带上必然的结果（certain）。
+    // 悔棋之后只把最后一颗子画成双环（见 undid）；鼠标悬停在「悔棋」按钮上时带上悔棋的预览；
+    // 悔棋进行中的闪烁：亮的那一拍要失效的内容照旧画，灭的那一拍不画（其余的变化要等闪烁结束）
+    const undo = undoHover && !review ? undoPreview()
+      : undoBlink ? { fade: undoBlink.fade, after: null, last: -1, fadeAlpha: undoBlink.on ? 1 : 0 }
+        : null;
+    const plays = undid && moves.length ? [{ move: moves[moves.length - 1], chain: [] }] : streak();
     const scene = review
       ? Render.scene(review.info, marks(), null, review.plays, certain)
-      : Render.scene(view, marks(), panel, streak(), certain);
+      : Render.scene(view, marks(), panel, plays, certain, hoverAfter, undo);
     // 颜色随主题定义在样式表里
     const style = getComputedStyle(root);
     const color = (name) => style.getPropertyValue(`--${name}`).trim();
@@ -347,23 +405,35 @@
   function setHover(pos) {
     if (pos === hoverPos) return;
     hoverPos = pos;
-    // 悬停预览是整条狭义连锁反应：这一手，加上之后一连串的强制落子
+    // 悬停预览是整条狭义连锁反应：这一手，加上之后一连串的强制落子；落完之后的局面决定预览的绿框和接下来轮到谁
     hoverMoves = pos < 0 ? null : Chain.chain(state, pos);
+    hoverAfter = hoverMoves ? Chain.after(state, pos) : null;
     paint();
+    updateInfo();
+    fitInfo();
+  }
+
+  function setUndoHover(on) {
+    if (undoHover === on) return;
+    undoHover = on;
+    paint();
+    updateInfo();
+    fitInfo();
   }
 
   function handlePointerMove(event) {
     // 触屏没有悬停：拖动过后不留下预览
     if (event.pointerType === 'touch') return setHover(-1);
     const pos = cellAt(event);
-    // 引导里轮不到玩家落子的时候（卡片、快进、摆好的局面）不预览：该看的是面板指出的地方；轮到电脑时也不预览
-    setHover(!auto && !thinking && playing() && pos >= 0 && Game.isLegalMove(state, pos) ? pos : -1);
+    // 引导里轮不到玩家落子的时候（卡片、快进、摆好的局面）不预览：该看的是面板指出的地方；轮到电脑、悔棋正在闪烁时也不预览
+    setHover(!auto && !thinking && !undoBlink && playing() && pos >= 0 && Game.isLegalMove(state, pos) ? pos : -1);
   }
 
   function cancelAuto() {
     if (!auto) return;
     cancelAnimationFrame(auto.frame);
     auto = null;
+    updateUndo();
     paint();
   }
 
@@ -391,6 +461,7 @@
       frame: 0,
     };
     auto.frame = requestAnimationFrame(advanceAuto);
+    updateUndo();
   }
 
   function setBlink(on) {
@@ -472,7 +543,7 @@
    * 不再轮到它（玩家落了子、重新开始、进入引导、换了设置）：收起“思考中”，取消还没执行的安排。
    */
   function scheduleComputer() {
-    const pending = computerToMove();
+      const pending = computerToMove();
     // 什么都不用变：不是轮到电脑，或者现有的安排正是为眼前这个局面做的
     if (pending === thinking && (!pending || plannedFor === view)) return;
     thinking = pending;
@@ -561,9 +632,9 @@
     return { computer: side === 'red' || side === 'blue' ? side : 'none', level: AI.LEVELS[level] ? level : settings.level };
   }
 
-  /** 必然还能再得的分：有就写成半透明的“+n”，没有就藏起来 */
-  function showGain(element, value) {
-    element.textContent = `+${value}`;
+  /** 必然还能再得的分：有就写成半透明的“+n”，没有就藏起来；悔棋预览里是“−n”（这一手撤掉之后要失掉的分） */
+  function showGain(element, value, sign = '+') {
+    element.textContent = `${sign}${value}`;
     element.hidden = value < 1;
   }
 
@@ -576,16 +647,30 @@
     const shown = review ? review.info : view;
     const solid = Certainty.solidScore(shown, certain);
     const gain = Certainty.certainGain(shown, certain);
+    const undo = !review && undoHover ? undoPreview() : null;
+    // 悔棋预览：得分后面半透明的“−n”是这一手撤掉之后这一方要失掉的分（现在显示着、悔棋后就没有了）
+    const lost = undo ? [Math.max(0, solid[0] - undo.after.redScore), Math.max(0, solid[1] - undo.after.blueScore)] : null;
     scoreRedEl.textContent = scoreText(solid[0]);
     scoreBlueEl.textContent = scoreText(solid[1]);
-    showGain(gainRedEl, gain[0]);
-    showGain(gainBlueEl, gain[1]);
+    showGain(gainRedEl, lost ? lost[0] : gain[0], lost ? '−' : '+');
+    showGain(gainBlueEl, lost ? lost[1] : gain[1], lost ? '−' : '+');
     const forecast = shown.gameOver ? null : certain.winner;
     forecastEl.hidden = forecast === null;
     if (forecast !== null) {
       forecastEl.textContent = forecast === Game.DRAW ? t('result-draw') : forecast === Game.RED ? t('result-red') : t('result-blue');
       forecastEl.dataset.result = forecast === Game.DRAW ? 'draw' : sideOf(forecast);
     }
+    // 悬停预览：这一手和它引起的连锁反应落完之后轮到谁，半透明地写在执子方旁边（对局就这样结束时不显示）。
+    // 悔棋预览：悔棋之后轮到谁
+    const coming = undo ? undo.after.turn
+      : (!review && hoverAfter && !hoverAfter.gameOver) ? hoverAfter.turn : null;
+    nextEl.hidden = coming === null;
+    if (coming !== null) {
+      nextEl.textContent = coming === Game.RED ? t('next-red') : t('next-blue');
+      nextEl.dataset.result = sideOf(coming);
+    }
+    // 旁边那一行里两项都没有时不占位
+    extraEl.hidden = forecastEl.hidden && nextEl.hidden;
     // “思考中”的两行是文字自带的换行：这时不在格里再折行（样式表里 #turn.thinking），放不下就缩小字号
     turnEl.classList.toggle('thinking', !review && !shown.gameOver && thinking);
 
@@ -635,15 +720,16 @@
     const scoreFit = Math.min(...scores.map(measure));
     for (const element of scores) element.style.setProperty('--fit', String(scoreFit));
     turnEl.style.setProperty('--fit', String(measure(turnEl)));
-    // 执子方旁边必然的结果：排在执子方文字的右边，按剩下的宽度缩小（最小缩到 FORECAST_MIN）；
-    // 连这样也放不下就由样式折到下一行，再按整格的宽度缩小
-    if (!forecastEl.hidden) {
-      forecastEl.style.setProperty('--fit', '');
-      const natural = forecastEl.getBoundingClientRect().width;
-      const columnGap = parseFloat(getComputedStyle(forecastEl.parentElement).columnGap) || 0;
-      const room = forecastEl.parentElement.clientWidth - turnEl.getBoundingClientRect().width - columnGap - 1;
-      const beside = room / Math.max(natural, 1);
-      forecastEl.style.setProperty('--fit', String(beside >= FORECAST_MIN ? Math.min(1, beside) : measure(forecastEl)));
+    // 执子方旁边半透明的那一行（必然的结果、悬停预览里接下来轮到的一方）：两项一起排在执子方文字的右边，按剩下的宽度
+    // 缩小（最小缩到 FORECAST_MIN）；连这样也放不下就由样式折到下一行，再按整格的宽度缩小
+    if (!extraEl.hidden) {
+      extraEl.style.setProperty('--fit', '');
+      const width = extraEl.getBoundingClientRect().width;
+      const columnGap = parseFloat(getComputedStyle(cell).columnGap) || 0;
+      const room = cell.clientWidth - turnEl.getBoundingClientRect().width - columnGap - 1;
+      const beside = room / Math.max(width, 1);
+      const whole = (cell.clientWidth + geometry.gap * FIT_SPILL) / Math.max(width, 1);
+      extraEl.style.setProperty('--fit', String(beside >= FORECAST_MIN ? Math.min(1, beside) : Math.min(1, whole)));
     }
     // 对局结束后结果下方的小按钮：文字比所在的那一格宽时同样缩小（最小缩到 0.8），再放不下就由样式折行
     for (const link of [btnReview, btnTutorial]) {
@@ -736,6 +822,7 @@
     // 轮到电脑时安排它落子（引导里不安排）
     scheduleComputer();
     if (lesson && lesson.stage === 'fast') scheduleFast();
+    updateUndo();
     persist();
   }
 
@@ -796,6 +883,8 @@
     btnNew.textContent = t('new-game');
     btnNew.title = t('new-game-title', { key: 'N' });
     btnRotate.textContent = t('rotate');
+    btnUndo.title = t('undo-title');
+    undoLabelEl.textContent = t('undo');
     langName.textContent = I18n.LANGS.find((item) => item.code === lang).name;
     langSelect.title = t('language');
     langSelect.setAttribute('aria-label', t('language'));
@@ -839,6 +928,7 @@
     fitInfo();
     // 电脑执哪一方、棋力，或者进出引导之后轮不轮到它，都可能变了
     scheduleComputer();
+    updateUndo();
   }
 
   /** 等待可能到来的窗口尺寸变化处理完毕（最多约 200ms） */
@@ -929,6 +1019,8 @@
     if (relocating) await settle();
     stage.classList.remove('is-relocating');
     busy = false;
+    // 设置往返期间「悔棋」被置灰（上面 applySettings 里那次看见的 busy 还是 true）：往返结束就按当前局面重算
+    updateUndo();
   }
 
   function rotate() {
@@ -959,6 +1051,102 @@
     cancelAuto();
     freshBoard();
     render();
+  }
+
+  /* ---------- 悔棋 ---------- */
+
+  /**
+   * 「悔棋」按钮有没有用：还没有可撤的着（双人对弈还没落子；人机对弈里自己还没下过）、连锁反应正在落子、
+   * 规则引导或回顾棋局进行中时置灰
+   */
+  function updateUndo() {
+    const enabled = !busy && !lesson && !review && !auto && !undoBlink
+      && Chain.undoAt(moves, computerSide() || Game.EMPTY, historyBase) !== null;
+    btnUndo.disabled = !enabled;
+    if (!enabled) undoHover = false;
+  }
+
+  /**
+   * 悔棋：撤掉最近一手自己选的着（人机对弈是自己最近的一手）连同它引起的连锁反应，以及之后的一切
+   * （人机对弈里电脑刚下的那一手和它的连锁反应也在内）。对局接着下；对局已经结束的，悔棋后不再是终局。
+   * 点击之后，将失效的子、连线、优势边框先一起闪烁（亮、灭、亮、灭、亮），其余的变化在闪烁结束后一次画出
+   */
+  function undo() {
+    if (busy || lesson || review || auto || undoBlink) return;
+    const at = Chain.undoAt(moves, computerSide() || Game.EMPTY, historyBase);
+    if (!at) return;
+    cancelAuto();
+    // 电脑正在想的那一手停下：它针对的局面将被撤掉
+    holdComputer();
+    setUndoHover(false);
+    const preview = undoPreview();
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    undoBlink = {
+      at,
+      // 只闪烁子、连线与优势边框；底色照旧，闪烁结束后再和其余变化一起画
+      fade: { pos: preview.fade.pos, lines: preview.fade.lines, borders: preview.fade.borders },
+      steps: still ? 1 : BLINK_STEPS,
+      interval: still ? STILL_HOLD : BLINK_INTERVAL,
+      start: 0,
+      last: 0,
+      step: 0,
+      on: true,
+      frame: 0,
+    };
+    paint();
+    updateUndo();
+    undoBlink.frame = requestAnimationFrame(advanceUndoBlink);
+  }
+
+  /** 停止悔棋的闪烁（换一局、进入引导时；局面没有变过时不必） */
+  function cancelUndoBlink() {
+    if (!undoBlink) return;
+    cancelAnimationFrame(undoBlink.frame);
+    undoBlink = null;
+  }
+
+  function setUndoBlinkOn(on) {
+    if (undoBlink.on === on) return;
+    undoBlink.on = on;
+    paint();
+  }
+
+  /**
+   * 与强制落子的闪烁同一节奏（见 advanceAuto）：偶数拍亮、奇数拍灭，时间走完后悔棋落地。
+   * 灭的那一拍，将失效的子、连线、优势边框都不画；其余的内容保持不变
+   */
+  function advanceUndoBlink(now) {
+    if (undoBlink.start === 0 || now - undoBlink.last > BLINK_RESUME_GAP) {
+      undoBlink.start = now;
+      undoBlink.step = 0;
+      setUndoBlinkOn(true);
+    }
+    undoBlink.last = now;
+    const elapsed = now - undoBlink.start;
+    const step = Math.min(undoBlink.steps - 1, Math.floor(elapsed / undoBlink.interval));
+    if (step !== undoBlink.step) {
+      undoBlink.step = step;
+      setUndoBlinkOn(step % 2 === 0);
+    }
+    if (elapsed >= undoBlink.steps * undoBlink.interval) {
+      landUndo();
+      return;
+    }
+    undoBlink.frame = requestAnimationFrame(advanceUndoBlink);
+  }
+
+  /** 闪烁结束：局面真正滚回，其余的变化一次画出 */
+  function landUndo() {
+    const at = undoBlink.at;
+    undoBlink = null;
+    moves = moves.slice(0, at.at);
+    history = history.slice(0, at.at);
+    state = Tutorial.replayMoves(moves) || Game.createGame();
+    // 悔棋之后不标原来的那几步：只把最后一颗子（连锁反应的最后一颗强制落子）画成双环，落下下一手就恢复原来的标法
+    undid = true;
+    render();
+    // 鼠标还停在按钮上：接着预览下一次悔棋
+    if (btnUndo.matches(':hover') && !btnUndo.disabled) setUndoHover(true);
   }
 
   /* ---------- 规则引导 ---------- */
@@ -1282,8 +1470,8 @@
   }
 
   stage.addEventListener('click', (event) => {
-    // 跳过连锁反应的那一下点击不算落子；轮到电脑时玩家不能落子
-    if (auto || busy || skipClick || thinking) return;
+    // 跳过连锁反应的那一下点击不算落子；轮到电脑、悔棋正在闪烁时玩家不能落子
+    if (auto || busy || skipClick || thinking || undoBlink) return;
     const pos = cellAt(event);
     if (lesson) return playInLesson(pos);
     if (Game.isLegalMove(state, pos)) {
@@ -1300,6 +1488,10 @@
 
   btnNew.addEventListener('click', () => newGame());
   btnRotate.addEventListener('click', rotate);
+  // 悔棋：悬停在按钮上预览悔掉这一手之后的样子，点击就悔
+  btnUndo.addEventListener('pointerenter', () => { if (!btnUndo.disabled) setUndoHover(true); });
+  btnUndo.addEventListener('pointerleave', () => setUndoHover(false));
+  btnUndo.addEventListener('click', () => { if (!btnUndo.disabled) undo(); });
   btnTheme.addEventListener('click', toggleTheme);
   btnTutorial.addEventListener('click', () => {
     if (!lesson) enterLesson(Tutorial.start(settings.tutorial.explore));

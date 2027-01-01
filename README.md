@@ -35,9 +35,10 @@
 - **落子**：点击棋盘上的空位。
 - **强制落子**：只剩一个合法位置时不必点，棋子闪烁三下（亮、灭、亮、灭、亮）后自动落下，它带来的连线、终极子也一起闪烁。
 - **狭义连锁反应**：一手落下后又只剩一个合法位置，就会一连串自动落下去。不想等的时候，**点击任意位置**，这一串立即下完（这一下不算落子）。
-- **预览**：鼠标悬停在一个可以落子的格子上时，这一手会引发的整条狭义连锁反应都用半透明显示——棋子、连线、宫格的优势边框、终极子、终极宫格的连线和边框。
+- **预览**：鼠标悬停在一个可以落子的格子上时，这一手会引发的整条狭义连锁反应都用半透明显示——棋子、连线、宫格的优势边框、终极子、终极宫格的连线和边框。这一手连同连锁反应落完之后允许落子的宫格另画一个半透明的绿框（现在的绿框照旧），信息区执子方旁边半透明地显示接下来轮到的一方（“→ 蓝方”）。
 - **必然的结果**：还没有发生、但无论双方怎么下都不会变的结果，都半透明地显示（不透明度 40%，与预览的 55% 分得开）：必然的子（还没下、但最后一定是这一方的）、它们连成的线、必然的优势宫格的边框和终极子（宫格下满才不透明）；信息区的得分只算已经落实的，必然还能再得的分写成半透明的“+n”，胜负已定时执子方旁边半透明地显示结果。剩余的常规空格不超过 20 格时才算（更早的局面只显示规则直接看得出的那部分），分片计算，不卡界面。
-- **工具栏**：重新开始（`N`）、旋转（`R`，切换终极宫格与信息区的位置：上 → 右 → 下 → 左）、主题（`T`，深色 / 浅色）、语言菜单、对局方式菜单。
+- **工具栏**：重新开始（`N`）、旋转（`R`，切换终极宫格与信息区的位置：上 → 右 → 下 → 左）、悔棋、主题（`T`，深色 / 浅色）、语言菜单、对局方式菜单。
+- **悔棋**：撤掉最近一手自己选的着（连同它引起的连锁反应），以及之后的一切——人机对弈里电脑刚下的那一手也在内，电脑正在想时悔棋它就停下；对局接着下。点击后将失效的子、连线、优势边框先一起闪烁，闪烁结束后其余的变化一次画出。鼠标悬停在「悔棋」按钮上时先预览：将失效的子、连线、边框与底色变淡，半透明地显示悔棋之后的绿框、最后一颗子（连锁反应的最后一颗强制落子）的双环、得分后面的“−n”和执子方旁边的“→ 某一方”；没有可悔的着时按钮置灰。
 - **人机对弈**：在对局方式菜单里选“电脑执蓝”或“电脑执红”，棋力有入门、普通、较强三档；也可以两个人下（默认）。规则完全一样：强制落子照常自动落下，终局阶段双方照常在终极宫格里落子。轮到电脑时信息区显示“思考中”，这时你不能落子；电脑从轮到它到落子至少 1 秒，它连着下两手时每一手都看得清。对局中途可以随时换对局方式或棋力。
 - **规则引导**：第一次打开时自动开始，带着你下完一整局，边下边讲规则；点在不该落子的地方会说明原因，这一局没遇到的情况最后用摆好的局面补上。看过一次（中途点“退出引导”也算）之后不再自动开始，之后可以随时从对局结果下方的「规则引导」再引导一遍。
 - **回顾棋局**：对局结束后，结果下方有「回顾棋局」和「规则引导」两个小按钮。点「回顾棋局」可以一步一步重看这一局：一次自己选的着连同它引起的连锁反应是一步，翻到哪一步，棋盘上就是那一步之后的局面，这一步自己选的着是双环、它的连锁反应铺琥珀色底色（它前面同一方连着选的每一步也这样标着）；回顾栏上有「‹ 上一手」「下一手 ›」「回到结局」，键盘 ← → 翻看，Home / End 到开头、结尾，Esc 回到结局。下完的一局不删除，下次打开还是终局，可以接着回顾。
@@ -48,18 +49,20 @@
 
 | 标记 | 含义 |
 | --- | --- |
-| 绿色框 | 当前允许落子的宫格，画在宫格外侧、贴着宫格边框。可以下任意宫格时框住整个 9×9 棋盘，终极阶段框住终极宫格；开局第一手之前和对局结束后不显示 |
+| 绿色框 | 当前允许落子的宫格，画在宫格外侧、贴着宫格边框。可以下任意宫格时框住整个 9×9 棋盘，终极阶段框住终极宫格；开局第一手之前和对局结束后不显示。鼠标悬停时，这一步落完之后允许落子的宫格另画一个半透明的绿框 |
 | 红色 / 蓝色边框 | 这个宫格最后一定是该方的优势宫格；宫格下满之前是半透明的。边框压在宫格边框上 |
 | 红圈 / 蓝圈 | 已落下的子；同色三连处画一条粗线。半透明的圈是必然的子，半透明的粗线是必然的线 |
 | 里外两圈的红环 / 蓝环 | 自己选的着（不是自动落下的强制落子，电脑下的也算）：最近这一手；同一方连着下时，它连着下的每一手都是。这些手和它们引起的连锁反应所在的格子铺琥珀色底色 |
-| 半透明的圈、线、边框 | 悬停预览（不透明度 55%，见上文）；必然的结果（40%，见上文） |
+| 半透明的圈、线、边框、绿框 | 悬停预览（不透明度 55%，见上文）。其中圈、线、边框也有必然的结果（40%，见上文） |
 | 闪烁的棋子 | 即将自动落下的那一手 |
 | 琥珀色的底色与粗框 | 规则引导指出的宫格与格子 |
 | 红: 00 / 蓝: 05 | 双方当前的得分（只算已经落实的），始终显示两位（文字随界面语言变化，下同） |
 | 红: 03 +2 | “+2”是必然还能再得的分，半透明 |
 | 红方执子 / 蓝方执子 / 红胜 / 蓝胜 / 平局 | 当前执子方，或终局结果 |
 | 红方执子 红胜 | 执子方后面半透明的是必然的结果：胜负已经不会变，对局还没有结束 |
+| 红方执子 → 蓝方 | 鼠标悬停在一个可以落的格子上时，执子方旁边半透明的是这一步连同连锁反应落完之后轮到的一方；悬停在「悔棋」按钮上时是悔棋之后轮到的一方 |
 | 电脑执红 思考中… / 电脑执蓝 思考中… | 人机对弈：轮到电脑，它正在想 |
+| 半透明的子、连线、边框、底色、绿框、双环 | 悔棋的预览：悬停在「悔棋」按钮上时，将失效的内容变淡，并预览悔棋之后的绿框、最后一颗子的双环和“−n” |
 
 ## 运行
 
@@ -103,15 +106,15 @@ npm test
 | 路径 | 归属 | 内容 |
 | --- | --- | --- |
 | `src/game.js` | 规则 | 局面分析、合法性、计分、推演（纯逻辑，不依赖界面） |
-| `src/chain.js` | 界面 | 狭义连锁反应：一手落子之后一连串的强制落子；把一局分成每一步，认出同一方连着选的几步 |
+| `src/chain.js` | 界面 | 狭义连锁反应：一手落子之后一连串的强制落子，以及这一串落完之后的局面（悬停预览的绿框、接下来轮到谁）；把一局分成每一步，认出同一方连着选的几步，悔棋撤到哪一手 |
 | `src/layout.js` | 界面 | 棋盘尺寸与窗口布局的计算 |
-| `src/render.js` | 界面 | 把局面整理成要绘制的图形（棋子、连线、边框、绿框、预览、标出的几步的标记、必然的结果、引导的高亮） |
+| `src/render.js` | 界面 | 把局面整理成要绘制的图形（棋子、连线、边框、绿框、预览与预览的绿框、悔棋的预览、标出的几步的标记、必然的结果、引导的高亮） |
 | `src/i18n.js` | 界面 | 界面文字的 11 种语言版本，以及按浏览器语言挑选语言、取文字的函数 |
 | `src/tutorial.js` | 界面 | 规则引导的逻辑：讲哪些情况、摆好的局面、引导的进度与保存（纯逻辑，不碰页面） |
 | `src/ai.js` | 电脑 | 人机对弈：三档棋力，往前推演选下一手，残局算到底（纯逻辑，不依赖界面） |
 | `src/certainty.js` | 必然的结果 | 把一个局面之后所有可能的走法都走一遍，得出哪些结果是必然的；把规则上的得分分成已经落实的和必然还能再得的（纯逻辑，不依赖界面） |
 | `src/settings.js` | 界面 | 设置的校验：有哪几项、默认值是什么、哪些值算对、不对的回落成什么；桌面版与网页版共用这一份（纯逻辑，不碰页面） |
-| `src/app.js` | 界面 | 页面逻辑：canvas 绘制、落子、悬停预览、闪烁与自动落子、设置、规则引导、人机对弈、回顾棋局与必然的结果的接线 |
+| `src/app.js` | 界面 | 页面逻辑：canvas 绘制、落子、悬停预览（连锁反应、这一步落完之后的绿框与执子方）、闪烁与自动落子、悔棋（按钮、悬停预览、撤掉最近一手自己选的着）、设置、规则引导、人机对弈、回顾棋局与必然的结果的接线 |
 | `src/index.html`、`styles.css`、图标、`manifest.*.webmanifest` | 界面 | 页面、样式与网页应用清单（每种界面语言一份） |
 | `electron/` | 界面 | 桌面版外壳：窗口、设置文件（含没下完的一局与引导的进度）、重新开始的确认框 |
 | `tools/find-positions.js` | — | 给规则引导搜索摆好的局面（开发时用） |
@@ -148,16 +151,17 @@ The rules and the interface are kept apart, in the code as well as in the docume
 
 - Click a cell to place a piece.
 - When only one legal move is left, the piece blinks three times and is placed automatically, together with whatever it creates. A sequence of such forced moves is a **chain reaction**; click anywhere to finish it at once (that click does not count as a move).
-- Hovering over a legal cell previews the whole chain reaction — pieces, lines, block borders and ultimate pieces — at reduced opacity.
+- Hovering over a legal cell previews the whole chain reaction — pieces, lines, block borders and ultimate pieces — at reduced opacity. The block where the next move must then be made gets a translucent green frame (the current frame stays), and a translucent “→ Blue” or “→ Red” beside the side to move says whose turn it is then.
 - The green frame marks the block you may play in (the whole 9×9 board when any block is allowed); a red or blue border marks a block that is bound to be an advantage block.
 - **Inevitable results** are drawn translucent (40% opacity, apart from the 55% of the preview): pieces that are bound to be placed in a cell, the lines they are bound to complete, and the borders and ultimate pieces of blocks that are bound to be advantage blocks (opaque once the block is full). The info panel counts only points that have really been scored; points a side is bound to score are shown as a translucent “+n” after the score, and once the result cannot change any more it is shown translucent next to whose turn it is. The continuation is only worked out while at most 20 regular cells are free (earlier in the game only what the rules show directly is displayed), in short slices, so the interface never stalls.
 - The moves a player chose — forced moves placed automatically do not count — are drawn as a double ring (one ring inside the other), and their cells and the cells of the chain reactions they caused have an amber tint. Usually that is only the last move. When the same side moves several times in a row (it moves, the chain reaction follows, and it is its turn again), every one of those moves stays marked until the other side moves. All the other pieces are single hollow rings.
-- Toolbar: new game (`N`), rotate (`R`, moves the ultimate block and the info panel: top → right → bottom → left), theme (`T`), language menu, game mode menu.
+- Toolbar: new game (`N`), rotate (`R`, moves the ultimate block and the info panel: top → right → bottom → left), undo, theme (`T`), language menu, game mode menu.
+- **Undo** takes back the last move a player chose, together with its chain reaction and everything after it — against the computer, the computer's reply is taken back too, and undoing while it is thinking stops that move; the game continues. The doomed pieces, lines and advantage borders blink together first, and the rest of the change (tints, the green frame, the last piece's double ring, the score and whose turn it is) appears once when the blinking ends. Hovering the button previews it: the doomed pieces, lines, borders and tints fade, and the green frame, the double ring on the last piece (the last forced move of the chain reaction), a translucent “−n” after the score and a translucent “→ Blue” / “→ Red” beside the side to move show what it will be. The button is grey when there is nothing to take back.
 - **Against the computer**: in the game mode menu choose “Computer plays Blue” or “Computer plays Red”, with three levels of strength (Easy, Normal, Hard); by default two people play. The rules are exactly the same: forced moves still drop in by themselves, and in the final phase both sides play in the ultimate block as usual. While the computer is thinking the info panel says so and you cannot move; it takes at least one second over each move, so you can follow it even when it moves several times in a row. You can change the mode or the level at any point in a game.
 - **Rules tutorial**: it starts by itself the first time you open the game and walks you through a whole game, explaining each rule as it comes up and saying why a click was not allowed. Situations that game does not produce are shown afterwards from prepared positions. Once you have seen it (clicking “Exit tutorial” midway counts), it no longer starts by itself; the small “Rules tutorial” button under the result starts it again.
 - **Reviewing a game**: after a game is over, two small buttons sit under the result: “Review game” and “Rules tutorial”. “Review game” steps through the game: one step is one move a player chose together with the chain reaction it caused; at each step the board shows the position after that step, marked as it was at that moment: the move of that step drawn as a double ring with its chain reaction tinted amber, together with the same side's earlier moves in a row. The review bar has “‹ Previous”, “Next ›” and “Back to the end”; the arrow keys step, Home / End jump to the start or the end, and Esc returns to the end. A finished game is not deleted: the next time you open the game it is still there, and you can review it again.
 - **Unfinished games are saved**: the next time you open the game, you continue where you left off.
-- The interface speaks 11 languages (German, English, Spanish, French, Italian, Japanese, Korean, Portuguese, Russian, Simplified Chinese, Traditional Chinese). It follows your browser's preferred languages — the system language in the desktop version — until you pick a language from the toolbar; the choice is remembered. In English the info panel shows `Red: 00` / `Blue: 05` for the scores, `Red to move` / `Blue to move`, and `Red wins` / `Blue wins` / `Draw` as the result.
+- The interface speaks 11 languages (German, English, Spanish, French, Italian, Japanese, Korean, Portuguese, Russian, Simplified Chinese, Traditional Chinese). It follows your browser's preferred languages — the system language in the desktop version — until you pick a language from the toolbar; the choice is remembered. In English the info panel shows `Red: 00` / `Blue: 05` for the scores, `Red to move` / `Blue to move`, `Red wins` / `Blue wins` / `Draw` as the result, and `→ Blue` / `→ Red` beside the side to move while the mouse hovers over a legal cell.
 
 ### Run it
 

@@ -463,12 +463,31 @@ body {
 }
 
 #toolbar[data-compact~="4"] .button {
-  padding: 8px 5px;
-  font-size: 11px;
+  padding: 8px 4px;
+  font-size: 10.5px;
 }
 
 #toolbar[data-compact~="4"] .menu-face {
-  padding: 0 3px;
+  padding: 0 2px;
+}
+
+/* 最窄的一档：「悔棋」只显示图标（提示里仍有文字说明），与语言、对局方式菜单只留图标的做法一致 */
+#btn-undo .button-icon {
+  display: none;
+}
+
+#toolbar[data-compact~="4"] #btn-undo {
+  padding: 8px 5px;
+}
+
+#toolbar[data-compact~="4"] #btn-undo .button-icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+#toolbar[data-compact~="4"] #undo-label {
+  display: none;
 }
 
 /* ---------- 舞台布局：终极宫格与信息区随 data-side 换边 ---------- */
@@ -544,14 +563,26 @@ html[data-side="left"] .stage {
 }
 
 /*
- * 必然的结果：还没发生、但无论双方怎么下都不会变的，所以半透明。
- *   #forecast      胜负已经不会变而对局还没结束时，执子方旁边的结果
- *   .score-gain    得分后面的“+n”：必然还能再得的分（得分本身只算已经落实的）
+ * 执子方旁边半透明的两项，排成一行（.turn-extra）：
+ *   #forecast      必然的结果：胜负已经不会变而对局还没结束时
+ *   #next          悬停预览：这一步和它引起的连锁反应落完之后轮到的一方
+ * 这一行整体排在执子方文字的右边，放不下时折到下一行；两项一起按放不放得下缩小字号（--fit 由脚本写在这一行上）
  */
-#forecast {
+.turn-extra {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  column-gap: 0.3em;
   font-size: calc(var(--u) * 0.8px * var(--fit, 1) * var(--vfit, 1));
   line-height: 1.15;
   white-space: nowrap;
+}
+
+.turn-extra[hidden] {
+  display: none;
+}
+
+#forecast {
   opacity: 0.4;
 }
 
@@ -564,6 +595,23 @@ html[data-side="left"] .stage {
 }
 
 #forecast[data-result="blue"] {
+  color: var(--blue);
+}
+
+/* 悬停预览里接下来轮到的一方：与棋盘上的预览同样透明，颜色是那一方的 */
+#next {
+  opacity: 0.55;
+}
+
+#next[hidden] {
+  display: none;
+}
+
+#next[data-result="red"] {
+  color: var(--red);
+}
+
+#next[data-result="blue"] {
   color: var(--blue);
 }
 
@@ -605,8 +653,8 @@ html[data-side="left"] .stage {
 }
 
 /*
- * 执子方那一格（写在 .info 之后才盖得过它）：执子方的文字和它旁边必然的结果排在同一行，放不下时折行；
- * 对局结束后结果下方的小按钮占满一行的宽度，所以另起一行
+ * 执子方那一格（写在 .info 之后才盖得过它）：执子方的文字和它旁边半透明的那一行（必然的结果、悬停预览里接下来
+ * 轮到的一方）排在同一行，放不下时折行；对局结束后结果下方的小按钮占满一行的宽度，所以另起一行
  */
 .info-turn {
   flex-direction: row;
