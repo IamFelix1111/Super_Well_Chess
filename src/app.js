@@ -1138,7 +1138,8 @@
   /**
    * 悔棋：撤掉最近一手自己选的着（人机对弈是自己最近的一手）连同它引起的连锁反应，以及之后的一切
    * （人机对弈里电脑刚下的那一手和它的连锁反应也在内）。对局接着下；对局已经结束的，悔棋后不再是终局。
-   * 点击之后，将失效的子、连线、优势边框先一起闪烁（亮、灭、亮、灭、亮），其余的变化在闪烁结束后一次画出
+   * 点击之后，将失效的子、连线、优势边框先一起闪烁（亮、灭、亮、灭、亮），其余的变化在闪烁结束后一次画出；
+   * 闪烁期间点击任意位置可以跳过，立刻滚回（与点击跳过连锁反应一致）
    */
   function undo() {
     if (busy || lesson || review || auto || undoBlink) return;
@@ -1202,6 +1203,12 @@
       return;
     }
     undoBlink.frame = requestAnimationFrame(advanceUndoBlink);
+  }
+
+  /** 悔棋的闪烁进行中点击了任意位置：剩下的闪烁跳过，立刻滚回（与点击跳过连锁反应一致） */
+  function skipUndoBlink() {
+    cancelAnimationFrame(undoBlink.frame);
+    landUndo();
   }
 
   /** 闪烁结束：局面真正滚回，其余的变化一次画出 */
@@ -1549,8 +1556,10 @@
     }
   });
   window.addEventListener('pointerdown', (event) => {
-    skipClick = auto !== null;
+    // 跳过连锁反应、跳过悔棋闪烁的那一下点击不算落子
+    skipClick = auto !== null || undoBlink !== null;
     if (auto) skipAuto(event);
+    if (undoBlink) skipUndoBlink();
   }, true);
   stage.addEventListener('pointermove', handlePointerMove);
   stage.addEventListener('pointerleave', () => setHover(-1));

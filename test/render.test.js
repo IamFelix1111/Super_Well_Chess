@@ -554,6 +554,8 @@ test('标出的几步画成双环、铺琥珀色底色（同一方连着选的�
   assert.ok(app.includes("const plays = undid && moves.length ? [{ move: moves[moves.length - 1], chain: [] }] : streak();"), 'app.js does not mark the last piece with a double ring after an undo');
   assert.ok(app.includes('fade: undoBlink.fade, after: null, last: -1, fadeAlpha: undoBlink.on ? 1 : 0'), 'app.js does not blink the doomed content while the undo is under way');
   assert.ok(app.includes('function landUndo()') && app.includes('undoBlink.frame = requestAnimationFrame(advanceUndoBlink)'), 'app.js does not land the undo after the blink');
+  // 闪烁进行中点击任意位置跳过（与点击跳过连锁反应同一处捕获），跳过的这一下不算落子
+  assert.ok(app.includes('skipClick = auto !== null || undoBlink !== null;') && app.includes('if (undoBlink) skipUndoBlink();'), 'app.js does not skip the undo blink on a click');
   for (const call of ['put(pos);', 'freshBoard();', 'history = settings.game.slice();', 'history = prepared.slice();', 'historyBase = history.length;']) {
     assert.ok(app.includes(call), `app.js does not say “${call}” any more`);
   }
